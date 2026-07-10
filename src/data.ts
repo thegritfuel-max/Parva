@@ -149,7 +149,8 @@ export const VENDORS: Vendor[] = [
       { id: 'r1', userName: 'Ananya Sharma', userAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'June 12, 2026', comment: 'Absolutely magical experience. The staff was incredibly coordinated and the venue looked like an absolute dream for my brother’s reception. Extremely premium and high-end!' },
       { id: 'r2', userName: 'Rajesh Mehta', userAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120', rating: 4.8, date: 'May 28, 2026', comment: 'Great service. The valets handled the high volume of cars perfectly. The banquet acoustics are world class.' }
     ],
-    bookingsCount: 1420
+    bookingsCount: 1420,
+    occasion: ['Wedding']
   },
   {
     id: 'v2',
@@ -179,7 +180,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r3', userName: 'Karan Johar', userAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'June 25, 2026', comment: 'Aura converted a simple lawn into a gorgeous paradise within just 6 hours! The roses were fresh and smelled amazing.' }
     ],
-    bookingsCount: 840
+    bookingsCount: 840,
+    occasion: ['Wedding']
   },
   {
     id: 'v3',
@@ -209,7 +211,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r4', userName: 'Devika Patel', userAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=120', rating: 4.9, date: 'June 05, 2026', comment: 'The photos made me cry! They managed to capture the smallest details. Incredibly professional and silent operators.' }
     ],
-    bookingsCount: 650
+    bookingsCount: 650,
+    occasion: ['Wedding']
   },
   {
     id: 'v4',
@@ -239,7 +242,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r5', userName: 'Vikram Malhotra', userAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=120', rating: 4.8, date: 'April 14, 2026', comment: 'The bass was absolutely pounding! No one left the dance floor for 3 hours straight. Incredible Bollywood mashups!' }
     ],
-    bookingsCount: 410
+    bookingsCount: 410,
+    occasion: ['Wedding']
   },
   {
     id: 'v5',
@@ -269,7 +273,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r6', userName: 'Smita Patel', userAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'May 19, 2026', comment: 'Our guests are still talking about the live Dal Makhani counter and the Rasmalai mousse! Absolute perfection.' }
     ],
-    bookingsCount: 1980
+    bookingsCount: 1980,
+    occasion: ['Wedding']
   },
   {
     id: 'v6',
@@ -299,7 +304,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r7', userName: 'Ritu Sen', userAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=120', rating: 4.9, date: 'June 29, 2026', comment: 'Suhani is a magician! The makeup was incredibly light but lasted for 12 hours straight without a single crease.' }
     ],
-    bookingsCount: 320
+    bookingsCount: 320,
+    occasion: ['Wedding']
   },
   {
     id: 'v7',
@@ -327,7 +333,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r8', userName: 'Preeti Deshmukh', userAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'May 12, 2026', comment: 'The sunset views were absolutely breath-taking! All my guests loved the ocean breeze and the pristine ballroom.' }
     ],
-    bookingsCount: 420
+    bookingsCount: 420,
+    occasion: ['Wedding']
   },
   {
     id: 'v8',
@@ -355,7 +362,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r9', userName: 'Harsh Vardhan', userAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120', rating: 4.8, date: 'June 01, 2026', comment: 'Absolutely legendary Dum Biryani. The traditional brass serving sets made our event look incredibly royal.' }
     ],
-    bookingsCount: 510
+    bookingsCount: 510,
+    occasion: ['Wedding']
   },
   {
     id: 'v9',
@@ -383,7 +391,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r10', userName: 'Siddharth Sen', userAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'June 18, 2026', comment: 'Riya is a superstar! She kept the energy at 200% all night. The laser system was mind-blowing!' }
     ],
-    bookingsCount: 230
+    bookingsCount: 230,
+    occasion: ['Wedding']
   },
   {
     id: 'v10',
@@ -411,7 +420,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r11', userName: 'Meera Desai', userAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=120', rating: 4.7, date: 'June 10, 2026', comment: 'Loved their professionalism. The traditional brass lamps and fresh flowers felt so authentic and peaceful.' }
     ],
-    bookingsCount: 190
+    bookingsCount: 190,
+    occasion: ['Wedding']
   },
   {
     id: 'v11',
@@ -439,7 +449,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r12', userName: 'Sneha Rao', userAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'June 22, 2026', comment: 'The cake looked so magnificent, we did not want to cut it! And the Belgian chocolate flavor was extremely rich.' }
     ],
-    bookingsCount: 280
+    bookingsCount: 280,
+    occasion: ['Wedding']
   },
   {
     id: 'v12',
@@ -467,7 +478,8 @@ export const VENDORS: Vendor[] = [
     reviews: [
       { id: 'r13', userName: 'Anil Gupta', userAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120', rating: 4.9, date: 'May 14, 2026', comment: 'The emcee kept both kids and seniors completely engaged. The magic show was the highlight of the evening!' }
     ],
-    bookingsCount: 160
+    bookingsCount: 160,
+    occasion: ['Wedding']
   },
   {
     id: 'v_p1',
@@ -496,6 +508,7 @@ export const VENDORS: Vendor[] = [
       { id: 'rp1_1', userName: 'Shruti Jadhav', userAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'April 20, 2026', comment: 'Aditya and his team made my wedding completely stress-free. Every guest commented on how organized the schedule was!' }
     ],
     bookingsCount: 320,
+    occasion: ['Wedding'],
     founder: 'Aditya Deshmukh',
     experience: '12 Years',
     whatsapp: '9876543210',
@@ -529,6 +542,7 @@ export const VENDORS: Vendor[] = [
       { id: 'rp2_1', userName: 'Kabir Kapoor', userAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'May 30, 2026', comment: 'Meera and the Royal Symphony team executed our launch party seamlessly. Highly recommended!' }
     ],
     bookingsCount: 450,
+    occasion: ['Wedding'],
     founder: 'Meera Sen',
     experience: '8 Years',
     whatsapp: '9988776655',

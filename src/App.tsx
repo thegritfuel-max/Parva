@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 import { getAuthInstance, getDb } from './lib/firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, collection, onSnapshot } from 'firebase/firestore';
 import { Helmet } from 'react-helmet-async';
 import { 
   Home, Compass, Calendar, MessageSquare, User, MapPin, Bell, 
@@ -399,6 +399,23 @@ export default function App() {
   const [couponMessage, setCouponMessage] = useState('');
 
   // Auto-scroll hero carousel
+  // Real-time synchronization
+  useEffect(() => {
+    const db = getDb();
+
+    // Promos
+    const unsubPromos = onSnapshot(collection(db, 'promos'), (snapshot) => {
+      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      if (data.length > 0) {
+        setPromosList(data);
+      }
+    });
+
+    return () => {
+      unsubPromos();
+    };
+  }, []);
+
   useEffect(() => {
     if (promosList.length === 0) return;
     const timer = setInterval(() => {
@@ -2926,6 +2943,7 @@ export default function App() {
                                   trustScore: Number(adminVendorTrust) || 95,
                                   basePrice: Number(adminVendorPrice),
                                   images: finalImages,
+                                  occasion: [adminVendorCategory],
                                   videos: adminVendorVideoUrl ? [adminVendorVideoUrl] : [],
                                   services: parsedServices,
                                   features: parsedFeatures,
