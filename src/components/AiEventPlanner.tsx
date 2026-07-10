@@ -36,9 +36,9 @@ import {
   Search
 } from 'lucide-react';
 import { Vendor, VendorServiceItem, Booking } from '../types';
-import { VENDORS } from '../data';
 
 interface AiEventPlannerProps {
+  vendors: Vendor[];
   planningEventType: string;
   planningDate: string;
   planningGuestSize: number;
@@ -83,6 +83,7 @@ export interface EventPlan {
 }
 
 export default function AiEventPlanner({
+  vendors,
   planningEventType,
   planningDate,
   planningGuestSize,
@@ -104,15 +105,15 @@ export default function AiEventPlanner({
   // Generate 5 intelligent plans based on city, guest count, occasion
   useEffect(() => {
     // Filter vendors belonging to the current selected city
-    const cityVendors = VENDORS.filter(v => v.location.toLowerCase() === currentCity.toLowerCase());
+    const cityVendors = vendors.filter(v => v.location.toLowerCase() === currentCity.toLowerCase());
     
     // Find representative vendors per category in current city or default
     const findVendor = (cat: string, tier: 'budget' | 'standard' | 'premium' | 'luxury') => {
       const catMatches = cityVendors.length > 0 
         ? cityVendors.filter(v => v.category === cat) 
-        : VENDORS.filter(v => v.category === cat);
+        : vendors.filter(v => v.category === cat);
       
-      if (catMatches.length === 0) return VENDORS.find(v => v.category === cat) || VENDORS[0];
+      if (catMatches.length === 0) return vendors.find(v => v.category === cat) || vendors[0];
 
       // Sort by price to segment into tiers
       const sorted = [...catMatches].sort((a, b) => a.basePrice - b.basePrice);
@@ -774,7 +775,7 @@ export default function AiEventPlanner({
             </div>
 
             <div className="space-y-3">
-              {VENDORS.filter(v => v.category === replaceCategory).map((v) => (
+              {vendors.filter(v => v.category === replaceCategory).map((v) => (
                 <div 
                   key={v.id}
                   onClick={() => handleReplaceVendor(replaceCategory, v)}

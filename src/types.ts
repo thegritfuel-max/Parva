@@ -23,18 +23,20 @@ export interface Vendor {
   id: string;
   name: string;
   category: string; // e.g. "Banquet Hall", "Decorator", "Photographer"
+  occasion: string[]; // e.g. ["Wedding", "Birthday"]
   tagline: string;
   description: string;
   rating: number;
   reviewCount: number;
-  trustScore: number; // e.g. 98
-  distance: string; // e.g. "1.8 km"
-  responseTime: string; // e.g. "< 15 mins"
+  trustScore: number;
+  distance: string;
+  responseTime: string;
   verified: boolean;
   basePrice: number;
   images: string[];
-  location: string; // e.g. "Mumbai", "Bangalore"
-  features: string[]; // e.g. ["AC", "Ample Parking", "Power Backup"]
+  videos?: string[];
+  location: string;
+  features: string[];
   services: VendorServiceItem[];
   reviews: Review[];
   bookingsCount: number;
@@ -42,9 +44,52 @@ export interface Vendor {
   instagram?: string;
   whatsapp?: string;
   phone?: string;
-  videos?: string[];
   founder?: string;
   experience?: string;
+}
+
+export interface EventPlanner {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  rating: number;
+  reviewCount: number;
+  location: string;
+  verified: boolean;
+  images: string[];
+  features: string[];
+}
+
+export type UserRole = 'user' | 'admin' | 'master_admin';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  city: string;
+  phone?: string;
+}
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  discount: number;
+  userName: string; // User who is assigned/used this
+}
+
+export interface PaymentSettings {
+  id: string;
+  paymentEnabled: boolean;
+  methods: ('upi' | 'card' | 'cod')[];
+}
+
+export interface AdminSettings {
+  id: string;
+  paymentEnabled: boolean;
+  promoCodes: PromoCode[];
+  adminUsers: { username: string; passwordHash: string }[];
 }
 
 export interface Booking {
@@ -52,13 +97,13 @@ export interface Booking {
   vendor: Vendor;
   selectedServices: VendorServiceItem[];
   eventDate: string;
-  eventType: string; // e.g. "Wedding", "Birthday"
+  eventType: string;
   status: 'Pending' | 'Confirmed' | 'Vendor Assigned' | 'In Progress' | 'Completed';
   totalPrice: number;
   bundleDiscount: number;
   finalPrice: number;
   paymentStatus: 'Paid' | 'Partially Paid' | 'Unpaid';
-  bookingIdString: string; // e.g. "PRV-8293-948"
+  bookingIdString: string;
 }
 
 export interface ChatMessage {
@@ -66,7 +111,7 @@ export interface ChatMessage {
   vendorId: string;
   sender: 'user' | 'vendor';
   text: string;
-  timestamp: string; // e.g. "10:30 AM"
+  timestamp: string;
 }
 
 export interface ChatThread {
@@ -78,8 +123,8 @@ export interface ChatThread {
 export interface QuickCategory {
   id: string;
   name: string;
-  iconName: string; // Lucide icon identifier
-  image: string; // Nice imagery
+  iconName: string;
+  image: string;
 }
 
 export interface HeroPromo {

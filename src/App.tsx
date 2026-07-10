@@ -4,6 +4,10 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { getAuthInstance, getDb } from './lib/firebase';
+import { doc, getDoc } from 'firebase/firestore';
+import { Helmet } from 'react-helmet-async';
 import { 
   Home, Compass, Calendar, MessageSquare, User, MapPin, Bell, 
   ShoppingCart, Mic, Sparkles, Filter, ArrowRight, ChevronRight, 
@@ -62,6 +66,34 @@ export default function App() {
 
   // Admin state
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [isMasterAdmin, setIsMasterAdmin] = useState<boolean>(false);
+
+  // Authentication persistence
+  useEffect(() => {
+    const authInstance = getAuthInstance();
+    const unsubscribe = onAuthStateChanged(authInstance, async (user) => {
+      if (user) {
+        // Fetch role from Firestore
+        const userDoc = await getDoc(doc(getDb(), 'users', user.uid));
+        if (userDoc.exists()) {
+          const userData = userDoc.data();
+          setCurrentUser((prev: any) => ({ ...prev, ...user, ...userData }));
+          setIsAdmin(userData.role === 'admin' || userData.role === 'master_admin');
+          setIsMasterAdmin(userData.role === 'master_admin');
+        } else {
+          // Default user
+          setCurrentUser((prev: any) => ({ ...prev, ...user, role: 'user' }));
+          setIsAdmin(false);
+          setIsMasterAdmin(false);
+        }
+      } else {
+        setCurrentUser(null);
+        setIsAdmin(false);
+        setIsMasterAdmin(false);
+      }
+    });
+    return unsubscribe;
+  }, []); // Run only once on mount
 
   // Premium status state (persisted in localStorage)
   const [isPremiumUser, setIsPremiumUser] = useState<boolean>(() => {
@@ -176,6 +208,24 @@ export default function App() {
   const [plannerMakeup, setPlannerMakeup] = useState<Vendor | null>(null);
   const [plannerCake, setPlannerCake] = useState<Vendor | null>(null);
   const [plannerFun, setPlannerFun] = useState<Vendor | null>(null);
+
+  // Sync planner slots when vendors data changes
+  useEffect(() => {
+    const syncSlot = (slot: Vendor | null, category: string) => {
+      if (!slot) return null;
+      const updatedVendor = vendors.find(v => v.id === slot.id);
+      return updatedVendor || null;
+    };
+
+    setPlannerHall(syncSlot(plannerHall, 'Banquet Hall'));
+    setPlannerCatering(syncSlot(plannerCatering, 'Catering'));
+    setPlannerDJ(syncSlot(plannerDJ, 'DJ'));
+    setPlannerDecor(syncSlot(plannerDecor, 'Decorator'));
+    setPlannerPhoto(syncSlot(plannerPhoto, 'Photographer'));
+    setPlannerMakeup(syncSlot(plannerMakeup, 'Makeup Artist'));
+    setPlannerCake(syncSlot(plannerCake, 'Cake & Desserts'));
+    setPlannerFun(syncSlot(plannerFun, 'Fun & Entertainment'));
+  }, [vendors]);
 
   // Vendor Detail Sheet State
   const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
@@ -928,6 +978,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-brand-bg flex flex-col max-w-md mx-auto shadow-2xl relative border-x border-brand-border overflow-hidden pb-24" id="parva-app-container">
+      <Helmet>
+        <title>{selectedExploreCategory === 'all' ? 'Explore Vendors | Parva Events' : `${selectedExploreCategory.charAt(0).toUpperCase() + selectedExploreCategory.slice(1)} Vendors | Parva Events`}</title>
+        <meta name="description" content={`Find and book the best ${selectedExploreCategory === 'all' ? 'event' : selectedExploreCategory} vendors on Parva Events.`} />
+      </Helmet>
       
       {/* 1. TOP APP BAR */}
       <header className="bg-white px-6 py-4 border-b border-brand-border sticky top-0 z-30 flex items-center justify-between" id="top-app-bar">
@@ -1102,41 +1156,12 @@ export default function App() {
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
                   />
-                  <div className={`absolute inset-0 bg-gradient-to-r ${promosList[heroIndex]?.gradient || 'from-pink-900/90 via-purple-900/80 to-transparent'}`} />
                 </div>
-
-                {/* Promo Context */}
-                <div className="absolute inset-0 p-5 flex flex-col justify-between text-white z-10">
-                  <div className="flex justify-between items-start">
-                    <span className="bg-white/20 backdrop-blur-md border border-white/30 text-white text-[9px] font-bold uppercase tracking-wider py-1 px-2.5 rounded-lg">
-                      {promosList[heroIndex]?.badge}
-                    </span>
-                    <span className="text-[10px] font-bold text-brand-accent uppercase bg-white/90 px-2 py-0.5 rounded-md">
-                      {promosList[heroIndex]?.tag}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1 max-w-[85%]">
-                    <h4 className="text-base font-extrabold leading-tight tracking-tight">
-                      {promosList[heroIndex]?.title}
-                    </h4>
-                    <p className="text-[11px] text-white/90 font-medium line-clamp-1">
-                      {promosList[heroIndex]?.subtitle}
-                    </p>
-                  </div>
+                  {/* Promo Context */}
+                  <div className="absolute inset-0 p-5 flex flex-col justify-between text-white z-10">
 
                   {/* Index indicators */}
-                  <div className="flex justify-between items-center mt-2">
-                    <button
-                      onClick={() => {
-                        setSelectedExploreCategory(promosList[heroIndex]?.tag?.toLowerCase() || 'all');
-                        setActiveTab('explore');
-                      }}
-                      className="flex items-center gap-1 text-[10px] bg-white text-brand-primary-dark font-bold px-3 py-1.5 rounded-xl hover:bg-brand-primary hover:text-white transition shadow-sm"
-                    >
-                      <span>Claim Offer</span>
-                      <ArrowRight size={10} />
-                    </button>
+                  <div className="flex justify-end items-center mt-auto p-5">
                     <div className="flex gap-1.5">
                       {promosList.map((_, idx) => (
                         <button
@@ -2082,21 +2107,25 @@ export default function App() {
                     <div className="space-y-3.5">
                       {/* Google Sign-In Button */}
                       <button
-                        onClick={() => {
-                          const mockUser = {
-                            name: 'Devansh Sharma',
-                            email: 'thegritfuel@gmail.com',
-                            phone: '9876543210',
-                            city: 'Mumbai'
-                          };
-                          setCurrentUser(mockUser);
-                          localStorage.setItem('parva_user', JSON.stringify(mockUser));
-                          setCurrentCity('Mumbai');
-                          
-                          const newCount = loginsCount + 1;
-                          setLoginsCount(newCount);
-                          localStorage.setItem('parva_logins_count', String(newCount));
-                          showNotification('🎉 Google Sign-In Successful! Welcome to PARVA.');
+                        onClick={async () => {
+                          try {
+                            const provider = new GoogleAuthProvider();
+                            const result = await signInWithPopup(getAuthInstance(), provider);
+                            const user = result.user;
+                            
+                            const newUser = {
+                              name: user.displayName || 'User',
+                              email: user.email || '',
+                              phone: '',
+                              city: ''
+                            };
+                            setCurrentUser(newUser);
+                            localStorage.setItem('parva_user', JSON.stringify(newUser));
+                            showNotification('🎉 Google Sign-In Successful! Welcome to PARVA.');
+                          } catch (error) {
+                            console.error('Error signing in:', error);
+                            showNotification('Error signing in. Please try again.');
+                          }
                         }}
                         className="w-full flex items-center justify-center gap-2.5 bg-white hover:bg-gray-50 border border-brand-border rounded-xl py-3 px-4 text-xs font-bold text-brand-text shadow-sm transition active:scale-[0.99]"
                         id="google-sign-in-btn"
@@ -2449,7 +2478,7 @@ export default function App() {
                             </div>
                             <input
                               type="text"
-                              placeholder="Image URL link"
+                              placeholder="Image URL link (Recommended: 600x400 px)"
                               value={adminPromoImage}
                               onChange={(e) => setAdminPromoImage(e.target.value)}
                               className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none"
@@ -2490,7 +2519,8 @@ export default function App() {
                             <div className="space-y-1 max-h-[120px] overflow-y-auto">
                               {promosList.map((p, idx) => (
                                 <div key={p.id || idx} className="flex justify-between items-center bg-gray-50 p-2 rounded-lg text-[10px]">
-                                  <span className="font-bold truncate max-w-[200px]">{p.title}</span>
+                                  <img src={p.image} alt={p.title} className="w-10 h-10 object-cover rounded" />
+                                  <span className="font-bold truncate max-w-[150px]">{p.title}</span>
                                   <button
                                     onClick={() => {
                                       const filtered = promosList.filter((_, i) => i !== idx);
@@ -2785,24 +2815,24 @@ export default function App() {
                           </div>
 
                           <div className="space-y-1">
-                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase block">Portfolio Images URLs</label>
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase block">Portfolio Image URL Links</label>
                             <input
                               type="text"
-                              placeholder="Image Link 1"
+                              placeholder="Paste image URL here"
                               value={adminVendorImage1}
                               onChange={(e) => setAdminVendorImage1(e.target.value)}
                               className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1 text-xs outline-none"
                             />
                             <input
                               type="text"
-                              placeholder="Image Link 2"
+                              placeholder="Paste image URL here"
                               value={adminVendorImage2}
                               onChange={(e) => setAdminVendorImage2(e.target.value)}
                               className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1 text-xs outline-none"
                             />
                             <input
                               type="text"
-                              placeholder="Image Link 3"
+                              placeholder="Paste image URL here"
                               value={adminVendorImage3}
                               onChange={(e) => setAdminVendorImage3(e.target.value)}
                               className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1 text-xs outline-none"
@@ -3024,7 +3054,7 @@ export default function App() {
                           />
                           <input
                             type="text"
-                            placeholder="Cover image url link"
+                            placeholder="Cover image url link (Recommended: 300x200 px)"
                             value={adminCategoryImage}
                             onChange={(e) => setAdminCategoryImage(e.target.value)}
                             className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:bg-white"
@@ -3061,6 +3091,7 @@ export default function App() {
                           <div className="space-y-1 max-h-[120px] overflow-y-auto">
                             {categoriesList.map((c, idx) => (
                               <div key={c.id || idx} className="flex justify-between items-center bg-gray-50 p-2 rounded-lg text-[10px]">
+                                <img src={c.image} alt={c.name} className="w-10 h-10 object-cover rounded" />
                                 <span className="font-bold truncate">{c.name}</span>
                                 <button
                                   onClick={() => {
@@ -3289,6 +3320,12 @@ export default function App() {
       />
 
       {/* 5. IMMERSIVE VENDOR DETAIL SHEET */}
+      {selectedVendor && (
+        <Helmet>
+          <title>{selectedVendor.name} | Parva Events</title>
+          <meta name="description" content={selectedVendor.description} />
+        </Helmet>
+      )}
       {selectedVendor && (
         <VendorDetailSheet
           vendor={selectedVendor}

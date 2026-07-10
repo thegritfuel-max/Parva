@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Vendor, QuickCategory, HeroPromo, ChatMessage } from './types';
+import { Vendor, QuickCategory, HeroPromo, ChatMessage, EventPlanner } from './types';
 
 export const CITIES = [
   'Mumbai',
@@ -21,6 +21,21 @@ export const CITIES = [
   'Nagpur',
   'Nashik',
   'Sangli'
+];
+
+export const EVENT_PLANNERS: EventPlanner[] = [
+  {
+    id: 'ep1',
+    name: 'Elite Dream Planners',
+    tagline: 'Crafting memories beyond expectations.',
+    description: 'Specializing in destination weddings and high-end corporate events.',
+    rating: 4.9,
+    reviewCount: 150,
+    location: 'Mumbai',
+    verified: true,
+    images: ['https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&q=80&w=400'],
+    features: ['Destination Weddings', 'Corporate Events', 'Full Planning']
+  }
 ];
 
 export const QUICK_CATEGORIES: QuickCategory[] = [
