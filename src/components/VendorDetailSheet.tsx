@@ -7,9 +7,12 @@ import React, { useState, useEffect } from 'react';
 import { 
   X, Star, ShieldCheck, MapPin, Sparkles, Clock, Calendar, Check,
   CheckCircle2, ArrowRight, User, ThumbsUp, CalendarIcon, Heart,
-  ChevronLeft, ChevronRight, Instagram, Phone, MessageCircle, Lock, Play, Video
+  ChevronLeft, ChevronRight, Instagram, Phone, MessageCircle, Lock, Play, Video,
+  Download, FileText, User as UserIcon, DollarSign, Info, Smartphone, CreditCard, Users
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
 import { Vendor, VendorServiceItem } from '../types';
 import MiniMapView from './MiniMapView';
 
@@ -51,6 +54,9 @@ interface VendorDetailSheetProps {
   currentUser: { name: string; phone: string; email: string; city: string } | null;
   onTriggerLogin: (onSuccess: () => void) => void;
   onAddLead: (leadData: { name: string; phone: string; email: string; city: string; budget: number }) => void;
+  planningEventType: string;
+  planningStartDate: string;
+  planningEndDate: string;
   planningGuestSize: number;
   isAdmin?: boolean;
   onUpdateVendor?: (updatedVendor: Vendor) => void;
@@ -69,6 +75,9 @@ export default function VendorDetailSheet({
   currentUser,
   onTriggerLogin,
   onAddLead,
+  planningEventType,
+  planningStartDate,
+  planningEndDate,
   planningGuestSize,
   isAdmin = false,
   onUpdateVendor
@@ -77,6 +86,173 @@ export default function VendorDetailSheet({
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
+  const [isRevealing, setIsRevealing] = useState(false);
+  const [hasRevealed, setHasRevealed] = useState(false);
+  const [showWinnerModal, setShowWinnerModal] = useState(false);
+
+  const downloadVendorPDF = async () => {
+    if (onShowNotification) onShowNotification("Generating professional profile PDF... 📄");
+    
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const margin = 20;
+    let y = 20;
+
+    // Brand Header - Logo with decorative elements
+    doc.setFillColor(18, 18, 18); // brand-text color
+    doc.rect(0, 0, pageWidth, 40, 'F');
+    
+    // Abstract logo mark (Diamond/Star shape)
+    doc.setFillColor(255, 191, 0); // brand-warning
+    doc.triangle(margin, 15, margin + 5, 25, margin - 5, 25, 'F');
+    doc.triangle(margin, 35, margin + 5, 25, margin - 5, 25, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(24);
+    doc.setFont('helvetica', 'bold');
+    doc.text('PARVA', margin + 12, 28);
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'normal');
+    doc.text('PREMIUM EVENT ECOSYSTEM • ESTD 2024', margin + 12, 34);
+
+    y = 60;
+    doc.setTextColor(18, 18, 18);
+    doc.setFontSize(22);
+    doc.setFont('helvetica', 'bold');
+    doc.text(vendor.name, margin, y);
+    
+    y += 10;
+    doc.setFontSize(12);
+    doc.setTextColor(100, 100, 100);
+    doc.text(`${vendor.category} • ${vendor.location}`, margin, y);
+
+    y += 20;
+    doc.setTextColor(18, 18, 18);
+    doc.setFontSize(14);
+    doc.text('Professional Biography', margin, y);
+    y += 8;
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'normal');
+    const splitDesc = doc.splitTextToSize(vendor.description, pageWidth - (margin * 2));
+    doc.text(splitDesc, margin, y);
+    y += (splitDesc.length * 5) + 10;
+
+    // Founder Info
+    if (vendor.founderName) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text('Leadership', margin, y);
+      y += 8;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(11);
+      doc.text(`Founder: ${vendor.founderName}`, margin, y);
+      y += 15;
+    }
+
+    // Services
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('Core Offerings & Pricing', margin, y);
+    y += 8;
+    vendor.services.forEach((s) => {
+      if (y > 270) { doc.addPage(); y = 20; }
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(`${s.name} - ₹${s.price.toLocaleString('en-IN')}/${s.unit}`, margin, y);
+      y += 5;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      const splitS = doc.splitTextToSize(s.description, pageWidth - (margin * 2) - 10);
+      doc.text(splitS, margin + 5, y);
+      y += (splitS.length * 4) + 5;
+    });
+
+    // Features
+    y += 5;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('Key Amenities', margin, y);
+    y += 8;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    const featuresText = vendor.features.join(' • ');
+    const splitFeatures = doc.splitTextToSize(featuresText, pageWidth - (margin * 2));
+    doc.text(splitFeatures, margin, y);
+
+    // Footer
+    doc.setFontSize(8);
+    doc.setTextColor(150, 150, 150);
+    doc.text('© 2026 PARVA EVENTS. All rights reserved. Registered trademark of PARVA Celebrations India.', margin, 285);
+    doc.text('Verified Vendor Profile • Generated via PARVA Ecosystem', pageWidth - margin - 80, 285);
+
+    doc.save(`${vendor.name.replace(/\s+/g, '_')}_Profile.pdf`);
+    if (onShowNotification) onShowNotification("Profile downloaded! ✨");
+  };
+
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [paymentStep, setPaymentStep] = useState<'method' | 'processing' | 'success'>('method');
+
+  const downloadReceiptPDF = () => {
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const margin = 20;
+    
+    // Header - Styled with logo
+    doc.setFillColor(18, 18, 18);
+    doc.rect(0, 0, pageWidth, 40, 'F');
+    
+    // Abstract logo mark
+    doc.setFillColor(255, 191, 0);
+    doc.triangle(margin, 15, margin + 5, 25, margin - 5, 25, 'F');
+    doc.triangle(margin, 35, margin + 5, 25, margin - 5, 25, 'F');
+
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(22);
+    doc.setFont('helvetica', 'bold');
+    doc.text('PARVA OFFICIAL RECEIPT', margin + 12, 28);
+    
+    // Content
+    doc.setTextColor(18, 18, 18);
+    doc.setFontSize(12);
+    let y = 60;
+    doc.text(`Receipt No: PRV-REC-${Math.floor(100000 + Math.random() * 900000)}`, margin, y);
+    y += 10;
+    doc.text(`Date: ${new Date().toLocaleDateString()}`, margin, y);
+    y += 20;
+    
+    doc.setFont('helvetica', 'bold');
+    doc.text('Vendor Details:', margin, y);
+    y += 8;
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Name: ${vendor.name}`, margin, y);
+    y += 6;
+    doc.text(`Category: ${vendor.category}`, margin, y);
+    y += 15;
+    
+    doc.setFont('helvetica', 'bold');
+    doc.text('Payment Summary:', margin, y);
+    y += 8;
+    doc.setFont('helvetica', 'normal');
+    doc.text(`Amount Paid (Advance): ₹5,000`, margin, y);
+    y += 6;
+    doc.text('Status: SUCCESS', margin, y);
+    y += 6;
+    doc.text('Payment Mode: UPI / Digital Wallet', margin, y);
+    
+    y += 30;
+    doc.setFontSize(10);
+    doc.setTextColor(100, 100, 100);
+    const disclaimer = "This is a computer-generated receipt for the advance booking amount paid via PARVA. The remaining amount should be settled with the vendor as per the agreed terms.";
+    const splitDisclaimer = doc.splitTextToSize(disclaimer, pageWidth - (margin * 2));
+    doc.text(splitDisclaimer, margin, y);
+    
+    // Footer
+    doc.setFontSize(8);
+    doc.text('© 2026 PARVA EVENTS. Verified Secure Transaction.', margin, 285);
+
+    doc.save(`${vendor.name.replace(/\s+/g, '_')}_Receipt.pdf`);
+    if (onShowNotification) onShowNotification("Receipt downloaded! 🧾✨");
+  };
 
   // In-place editing states for Admins
   const [isEditingTagline, setIsEditingTagline] = useState(false);
@@ -235,6 +411,29 @@ export default function VendorDetailSheet({
 
                 {/* Cover Gradient Overlay */}
                 <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/70" />
+
+                {/* Top Actions Overlay */}
+                <div className="absolute top-4 right-4 flex items-center gap-2">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      downloadVendorPDF();
+                    }}
+                    className="p-2.5 bg-white/20 backdrop-blur-md rounded-full text-white hover:bg-white/40 transition"
+                    title="Download Profile PDF"
+                  >
+                    <Download size={18} />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onClose();
+                    }}
+                    className="p-2.5 bg-white/20 backdrop-blur-md rounded-full text-white hover:bg-white/40 transition"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
 
                 {/* Tap to view gallery badge */}
                 <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold px-3.5 py-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-all duration-300 flex items-center gap-1.5 shadow-lg pointer-events-none scale-95 group-hover:scale-100">
@@ -558,17 +757,21 @@ export default function VendorDetailSheet({
                         <span>Direct Contact Channels</span>
                       </h4>
                       
-                      {currentUser ? (
-                        <div className="space-y-3">
-                          <p className="text-xs text-brand-success font-semibold flex items-center gap-1">
+                      {currentUser && hasRevealed ? (
+                        <motion.div 
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          className="space-y-4"
+                        >
+                          <p className="text-xs text-brand-success font-bold flex items-center gap-1">
                             <CheckCircle2 size={13} />
-                            <span>Contact unlocked! Reach out directly to verified staff:</span>
+                            <span>Direct access unlocked! Connect now:</span>
                           </p>
                           <div className="grid grid-cols-3 gap-2">
                             {/* WhatsApp Direct */}
                             <a
                               href={`https://wa.me/${vendor.whatsapp || '919999999999'}?text=${encodeURIComponent(
-                                `Hello ${vendor.name}, I am planning a ${vendor.category} booking via Parva Celebrations!\n\nPlanning Details:\n- Name: ${currentUser.name}\n- Date Requested: ${selectedDate || 'Upcoming'}\n- Guest Size: ${planningGuestSize || 'Not set'}\n- Target Budget Base: ₹${vendor.basePrice.toLocaleString('en-IN')}\n\nPlease share your packages & latest availability!`
+                                `Hello ${vendor.name},\n\nI am planning a ${planningEventType || vendor.category} booking via PARVA!\n\nPlanning Details:\n- Name: ${currentUser.name}\n- Dates: ${planningStartDate} to ${planningEndDate}\n- Guest Size: ${planningGuestSize}\n- Selected Services: ${bundledServices.map(s => s.name).join(', ') || 'Base Package'}\n\nPlease share availability for these dates!`
                               )}`}
                               target="_blank"
                               rel="noreferrer"
@@ -580,13 +783,14 @@ export default function VendorDetailSheet({
                                   city: currentUser.city,
                                   budget: vendor.basePrice
                                 });
-                                if (onShowNotification) onShowNotification("Redirecting to WhatsApp with pre-filled event details! 📲");
+                                if (onShowNotification) onShowNotification("Opening WhatsApp with pre-filled details! 📲");
+                                onTriggerLogin(() => {}); // Trigger lead logic
                               }}
-                              className="flex flex-col items-center justify-center p-3 rounded-xl border border-emerald-100 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-800 transition active:scale-95"
+                              className="flex flex-col items-center justify-center p-3 rounded-xl border border-emerald-200 bg-emerald-500 text-white transition active:scale-95 shadow-lg shadow-emerald-500/20"
                               id="direct-whatsapp-link"
                             >
-                              <MessageCircle size={18} className="text-emerald-600 mb-1" />
-                              <span className="text-[10px] font-bold">WhatsApp</span>
+                              <MessageCircle size={18} className="mb-1" />
+                              <span className="text-[10px] font-black uppercase tracking-tighter">WhatsApp</span>
                             </a>
 
                             {/* Instagram Direct */}
@@ -602,12 +806,11 @@ export default function VendorDetailSheet({
                                   city: currentUser.city,
                                   budget: vendor.basePrice
                                 });
-                                if (onShowNotification) onShowNotification("Redirecting to Instagram Profile! 📸");
                               }}
-                              className="flex flex-col items-center justify-center p-3 rounded-xl border border-pink-100 bg-pink-50/50 hover:bg-pink-50 text-pink-800 transition active:scale-95"
+                              className="flex flex-col items-center justify-center p-3 rounded-xl border border-pink-200 bg-white text-pink-600 transition active:scale-95 shadow-sm"
                               id="direct-instagram-link"
                             >
-                              <Instagram size={18} className="text-pink-600 mb-1" />
+                              <Instagram size={18} className="mb-1" />
                               <span className="text-[10px] font-bold">Instagram</span>
                             </a>
 
@@ -622,16 +825,33 @@ export default function VendorDetailSheet({
                                   city: currentUser.city,
                                   budget: vendor.basePrice
                                 });
-                                if (onShowNotification) onShowNotification("Initiating Direct Call! 📞");
                               }}
-                              className="flex flex-col items-center justify-center p-3 rounded-xl border border-brand-primary/10 bg-brand-primary-light/30 hover:bg-brand-primary-light/60 text-brand-primary-dark transition active:scale-95"
+                              className="flex flex-col items-center justify-center p-3 rounded-xl border border-blue-200 bg-white text-blue-600 transition active:scale-95 shadow-sm"
                               id="direct-call-link"
                             >
-                              <Phone size={18} className="text-brand-primary mb-1" />
-                              <span className="text-[10px] font-bold">Direct Call</span>
+                              <Phone size={18} className="mb-1" />
+                              <span className="text-[10px] font-bold">Call Now</span>
                             </a>
                           </div>
-                        </div>
+
+                          {/* Payment Advance Option */}
+                          <div className="pt-4 border-t border-dashed border-gray-100">
+                            <button
+                              onClick={() => {
+                                setPaymentStep('method');
+                                setIsPaymentModalOpen(true);
+                              }}
+                              className="w-full bg-brand-text text-white font-black py-4 rounded-2xl shadow-xl hover:bg-black transition active:scale-95 flex items-center justify-center gap-2"
+                              id="pay-advance-trigger"
+                            >
+                              <DollarSign size={16} className="text-brand-primary" />
+                              <span>PAY ₹5,000 ADVANCE TO CONFIRM</span>
+                            </button>
+                            <p className="text-[9px] text-brand-text-secondary text-center mt-2 font-bold uppercase tracking-widest">
+                              🔒 Secure Escrow Protected Payment
+                            </p>
+                          </div>
+                        </motion.div>
                       ) : (
                         <div className="space-y-4">
                           <div className="flex items-start gap-2.5 bg-brand-primary-light/50 p-3.5 rounded-xl border border-brand-primary/10">
@@ -639,34 +859,37 @@ export default function VendorDetailSheet({
                             <div className="space-y-0.5">
                               <span className="text-[10px] font-extrabold text-brand-primary-dark uppercase tracking-wider">Contacts Locked</span>
                               <p className="text-[11px] text-brand-text-secondary leading-normal">
-                                Direct call, WhatsApp pre-fills, and Instagram links are restricted. Fill in your contact info to instantly unlock them!
+                                Fill in your contact info to instantly reveal WhatsApp and Direct Call details!
                               </p>
                             </div>
                           </div>
                           
                           {/* Built-in quick registration contact form */}
-                          <div className="space-y-2.5 bg-[#FCFBF8] p-3.5 rounded-xl border border-brand-border">
-                            <p className="text-[11px] font-bold text-brand-text uppercase tracking-wider mb-1">
-                              ⚡ Quick Form to Unlock Directly
+                          <div className="space-y-2.5 bg-gray-50/50 backdrop-blur-md p-4 rounded-2xl border border-brand-border shadow-inner">
+                            <p className="text-[11px] font-black text-brand-text uppercase tracking-widest mb-1 flex items-center gap-1.5">
+                              <Sparkles size={12} className="text-brand-primary" />
+                              <span>Reveal Number Logic</span>
                             </p>
-                            <input
-                              type="text"
-                              placeholder="Your Full Name"
-                              id="quick-lead-name"
-                              className="w-full bg-white border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-brand-primary transition"
-                            />
-                            <input
-                              type="tel"
-                              placeholder="WhatsApp / Phone Number"
-                              id="quick-lead-phone"
-                              className="w-full bg-white border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-brand-primary transition"
-                            />
-                            <input
-                              type="email"
-                              placeholder="Email Address"
-                              id="quick-lead-email"
-                              className="w-full bg-white border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:border-brand-primary transition"
-                            />
+                            <div className="space-y-2">
+                              <input
+                                type="text"
+                                placeholder="Your Full Name"
+                                id="quick-lead-name"
+                                className="w-full bg-white border border-brand-border rounded-xl px-3 py-2 text-xs outline-none focus:border-brand-primary transition shadow-sm"
+                              />
+                              <input
+                                type="tel"
+                                placeholder="WhatsApp / Phone Number"
+                                id="quick-lead-phone"
+                                className="w-full bg-white border border-brand-border rounded-xl px-3 py-2 text-xs outline-none focus:border-brand-primary transition shadow-sm"
+                              />
+                              <input
+                                type="email"
+                                placeholder="Email Address"
+                                id="quick-lead-email"
+                                className="w-full bg-white border border-brand-border rounded-xl px-3 py-2 text-xs outline-none focus:border-brand-primary transition shadow-sm"
+                              />
+                            </div>
                             <button
                               onClick={() => {
                                 const nameInput = document.getElementById('quick-lead-name') as HTMLInputElement;
@@ -674,43 +897,249 @@ export default function VendorDetailSheet({
                                 const emailInput = document.getElementById('quick-lead-email') as HTMLInputElement;
                                 
                                 if (!nameInput?.value || !phoneInput?.value || !emailInput?.value) {
-                                  if (onShowNotification) onShowNotification("Please fill all contact fields to unlock verified info! 🔒");
+                                  if (onShowNotification) onShowNotification("Please fill all contact fields to unlock! 🔒");
                                   return;
                                 }
+
+                                if (!currentUser) {
+                                  if (onShowNotification) onShowNotification("Almost there! Complete your login to unlock details. 🔒");
+                                }
                                 
-                                // Call callback to trigger login
-                                const info = {
-                                  name: nameInput.value,
-                                  phone: phoneInput.value,
-                                  email: emailInput.value,
-                                  city: vendor.location
-                                };
+                                setIsRevealing(true);
                                 
-                                // Save locally
-                                localStorage.setItem('parva_user', JSON.stringify(info));
-                                onAddLead({
-                                  ...info,
-                                  vendorId: vendor.id,
-                                  vendorName: vendor.name,
-                                  budget: vendor.basePrice,
-                                  timestamp: new Date().toLocaleString()
-                                } as any);
-                                
-                                // Trigger state synchronization in parent
-                                onTriggerLogin(() => {
-                                  if (onShowNotification) onShowNotification("Successfully Unlocked! Tap any channel to connect. 🎉");
-                                });
+                                // Call callback to trigger login after magic delay
+                                setTimeout(() => {
+                                  const info = {
+                                    name: nameInput.value,
+                                    phone: phoneInput.value,
+                                    email: emailInput.value,
+                                    city: vendor.location
+                                  };
+                                  
+                                  localStorage.setItem('parva_user', JSON.stringify(info));
+                                  onAddLead({
+                                    ...info,
+                                    vendorId: vendor.id,
+                                    vendorName: vendor.name,
+                                    budget: vendor.basePrice,
+                                    timestamp: new Date().toLocaleString()
+                                  } as any);
+                                  
+                                  onTriggerLogin(() => {
+                                    setIsRevealing(false);
+                                    setShowWinnerModal(true);
+                                    setHasRevealed(true);
+                                    if (onShowNotification) onShowNotification("CONGRATULATIONS! You've unlocked exclusive access! 🎁✨");
+                                  });
+                                }, 2000);
                               }}
-                              className="w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-extrabold text-[11px] py-2 px-3 rounded-lg transition shadow-md shadow-brand-primary/10 flex items-center justify-center gap-1"
+                              disabled={isRevealing}
+                              className={`w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-black text-xs py-4 px-3 rounded-2xl transition shadow-xl shadow-brand-primary/20 flex items-center justify-center gap-2 ${isRevealing ? 'opacity-70 cursor-not-allowed' : 'active:scale-95'}`}
                               id="submit-unlock-btn"
                             >
-                              <span>Submit & Unlock Contacts</span>
-                              <ArrowRight size={12} />
+                              {isRevealing ? (
+                                <>
+                                  <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                  <span>PERFORMING MAGIC...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Sparkles size={16} className="animate-pulse" />
+                                  <span>REVEAL CONTACT NUMBER NOW</span>
+                                </>
+                              )}
                             </button>
                           </div>
                         </div>
                       )}
                     </div>
+
+                    {/* Celebration Modal */}
+                    <AnimatePresence>
+                      {showWinnerModal && (
+                        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/60 backdrop-blur-md">
+                          <motion.div
+                            initial={{ scale: 0.5, opacity: 0, rotate: -10 }}
+                            animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                            exit={{ scale: 0.5, opacity: 0 }}
+                            className="bg-white rounded-[40px] p-8 max-w-sm w-full text-center relative overflow-hidden shadow-2xl"
+                          >
+                            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-yellow-400 via-brand-primary to-emerald-400" />
+                            <div className="w-24 h-24 bg-brand-primary/10 rounded-full flex items-center justify-center mx-auto mb-6">
+                              <Sparkles size={48} className="text-brand-primary animate-bounce" />
+                            </div>
+                            <h2 className="text-3xl font-black text-brand-text mb-2 uppercase tracking-tighter">YOU WON!</h2>
+                            <p className="text-brand-text-secondary font-bold text-xs mb-6 leading-relaxed">
+                              Verified contact access has been <span className="text-brand-primary font-black underline">UNLOCKED</span> for this vendor. You can now chat directly on WhatsApp!
+                            </p>
+                            
+                            <div className="space-y-2 mb-8">
+                              <button
+                                onClick={() => {
+                                  const waUrl = `https://wa.me/${vendor.whatsapp || '919999999999'}?text=${encodeURIComponent(`Hello ${vendor.name}, I found your profile on PARVA and I am interested in your services for my upcoming event!`)}`;
+                                  window.open(waUrl, '_blank');
+                                  setShowWinnerModal(false);
+                                }}
+                                className="w-full bg-[#25D366] hover:bg-[#128C7E] text-white font-black py-3.5 rounded-2xl shadow-lg flex items-center justify-center gap-2 transition active:scale-95"
+                              >
+                                <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                                  <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.067 2.877 1.215 3.076.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L0 24l6.335-1.662c1.72.937 3.659 1.432 5.63 1.433h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
+                                </svg>
+                                <span>CHAT ON WHATSAPP</span>
+                              </button>
+                              <button
+                                onClick={() => setShowWinnerModal(false)}
+                                className="w-full bg-brand-primary text-white font-black py-3.5 rounded-2xl shadow-lg shadow-brand-primary/20 active:scale-95 transition"
+                              >
+                                VIEW FULL PROFILE
+                              </button>
+                            </div>
+                            {/* Confetti particles simulated with dots */}
+                            {[...Array(12)].map((_, i) => (
+                              <motion.div
+                                key={i}
+                                initial={{ y: 0, x: 0 }}
+                                animate={{ 
+                                  y: [0, -100, 100], 
+                                  x: [0, (i % 2 === 0 ? 1 : -1) * (i * 20)],
+                                  opacity: [0, 1, 0] 
+                                }}
+                                transition={{ duration: 2, repeat: Infinity, delay: i * 0.1 }}
+                                className={`absolute w-2 h-2 rounded-full ${i % 3 === 0 ? 'bg-yellow-400' : i % 3 === 1 ? 'bg-emerald-400' : 'bg-brand-primary'}`}
+                                style={{ top: '50%', left: '50%' }}
+                              />
+                            ))}
+                          </motion.div>
+                        </div>
+                      )}
+                    </AnimatePresence>
+
+                    {/* Payment Modal */}
+                    <AnimatePresence>
+                      {isPaymentModalOpen && (
+                        <div className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-black/70 backdrop-blur-sm">
+                          <motion.div
+                            initial={{ scale: 0.9, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.9, opacity: 0 }}
+                            className="bg-white rounded-[32px] w-full max-w-sm overflow-hidden shadow-2xl flex flex-col"
+                          >
+                            <div className="p-6 border-b border-gray-100 flex justify-between items-center bg-brand-bg/30">
+                              <h3 className="font-black text-brand-text text-sm uppercase tracking-widest">Secure Checkout</h3>
+                              <button onClick={() => setIsPaymentModalOpen(false)} className="p-1 hover:bg-gray-100 rounded-full">
+                                <X size={18} />
+                              </button>
+                            </div>
+
+                            <div className="p-8 flex-1">
+                              {paymentStep === 'method' && (
+                                <div className="space-y-6">
+                                  <div className="text-center">
+                                    <div className="inline-flex items-center gap-1.5 bg-brand-primary-light text-brand-primary-dark font-black text-[9px] uppercase px-3 py-1.5 rounded-full tracking-widest mb-4">
+                                      <ShieldCheck size={11} />
+                                      <span>Verified Booking Lock</span>
+                                    </div>
+                                    <p className="text-[10px] text-brand-text-secondary font-black uppercase tracking-widest mb-1">Direct Connection Fee</p>
+                                    <h4 className="text-4xl font-black text-brand-text tracking-tighter">₹5,000</h4>
+                                    <p className="text-[11px] text-brand-text-secondary font-medium mt-2 leading-relaxed px-4">
+                                      This one-time connection fee locks your date with <b>{vendor.name}</b> and grants you 24/7 direct access. This amount is 100% adjustable against your final bill.
+                                    </p>
+                                  </div>
+
+                                  <div className="space-y-3">
+                                    <button
+                                      onClick={() => {
+                                        setPaymentStep('processing');
+                                        setTimeout(() => {
+                                          setPaymentStep('success');
+                                        }, 2500);
+                                      }}
+                                      className="w-full bg-[#f8f9fa] border-2 border-gray-100 p-4 rounded-2xl flex items-center justify-between hover:border-brand-primary transition group"
+                                    >
+                                      <div className="flex items-center gap-3">
+                                        <div className="w-10 h-10 bg-brand-primary-light rounded-xl flex items-center justify-center text-brand-primary">
+                                          <Smartphone size={20} />
+                                        </div>
+                                        <div className="text-left">
+                                          <p className="text-xs font-black text-brand-text">UPI / Google Pay</p>
+                                          <p className="text-[10px] text-brand-text-secondary font-bold">Fastest & Secure</p>
+                                        </div>
+                                      </div>
+                                      <ChevronRight size={16} className="text-gray-300 group-hover:text-brand-primary" />
+                                    </button>
+
+                                    <button
+                                      onClick={() => {
+                                        setPaymentStep('processing');
+                                        setTimeout(() => {
+                                          setPaymentStep('success');
+                                        }, 2500);
+                                      }}
+                                      className="w-full bg-[#f8f9fa] border-2 border-gray-100 p-4 rounded-2xl flex items-center justify-between hover:border-brand-primary transition group"
+                                    >
+                                      <div className="flex items-center gap-3">
+                                        <div className="w-10 h-10 bg-brand-primary-light rounded-xl flex items-center justify-center text-brand-primary">
+                                          <CreditCard size={20} />
+                                        </div>
+                                        <div className="text-left">
+                                          <p className="text-xs font-black text-brand-text">Credit / Debit Card</p>
+                                          <p className="text-[10px] text-brand-text-secondary font-bold">Safe & Encrypted</p>
+                                        </div>
+                                      </div>
+                                      <ChevronRight size={16} className="text-gray-300 group-hover:text-brand-primary" />
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {paymentStep === 'processing' && (
+                                <div className="py-12 flex flex-col items-center justify-center space-y-6">
+                                  <div className="w-16 h-16 border-4 border-brand-primary/20 border-t-brand-primary rounded-full animate-spin" />
+                                  <div className="text-center">
+                                    <h4 className="text-lg font-black text-brand-text">Processing Payment</h4>
+                                    <p className="text-xs text-brand-text-secondary font-bold">Please do not refresh or go back...</p>
+                                  </div>
+                                </div>
+                              )}
+
+                              {paymentStep === 'success' && (
+                                <div className="py-8 space-y-6 text-center">
+                                  <div className="w-20 h-20 bg-emerald-500 rounded-full flex items-center justify-center text-white mx-auto shadow-xl shadow-emerald-500/20">
+                                    <Check size={40} strokeWidth={3} />
+                                  </div>
+                                  <div>
+                                    <h4 className="text-2xl font-black text-brand-text">BOOKING CONFIRMED!</h4>
+                                    <p className="text-xs text-brand-text-secondary font-bold mt-1 leading-relaxed px-4">
+                                      Your advance payment of ₹5,000 has been received successfully.
+                                    </p>
+                                  </div>
+                                  <div className="space-y-3 pt-4">
+                                    <button
+                                      onClick={downloadReceiptPDF}
+                                      className="w-full bg-brand-primary text-white font-black py-4 rounded-2xl shadow-lg shadow-brand-primary/20 flex items-center justify-center gap-2 active:scale-95 transition"
+                                    >
+                                      <FileText size={18} />
+                                      <span>DOWNLOAD RECEIPT</span>
+                                    </button>
+                                    <button
+                                      onClick={() => setIsPaymentModalOpen(false)}
+                                      className="w-full bg-gray-100 text-brand-text font-black py-3 rounded-xl hover:bg-gray-200 transition"
+                                    >
+                                      BACK TO PROFILE
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                            
+                            <div className="p-4 bg-gray-50 flex items-center justify-center gap-2 border-t border-gray-100">
+                              <ShieldCheck size={14} className="text-emerald-600" />
+                              <span className="text-[9px] font-black text-gray-500 uppercase tracking-widest">PCI-DSS COMPLIANT • 256-BIT SSL</span>
+                            </div>
+                          </motion.div>
+                        </div>
+                      )}
+                    </AnimatePresence>
 
                     {/* Part B: Real-Time Precision Budget Breakdown */}
                     <div className="bg-[#FCFBF8] p-5 rounded-2xl border border-brand-border space-y-4">
@@ -873,6 +1302,36 @@ export default function VendorDetailSheet({
                         )}
                       </div>
 
+                      {/* Founder Section */}
+                      {(vendor.founderName || isAdmin) && (
+                        <div className="pt-5 border-t border-gray-100">
+                          <h4 className="text-xs font-semibold text-brand-text uppercase tracking-wider mb-4">
+                            Meet the Founder
+                          </h4>
+                          <div className="flex items-center gap-4 bg-brand-bg/50 p-4 rounded-[20px] border border-brand-border/50">
+                            <div className="relative">
+                              <div className="w-16 h-16 rounded-2xl overflow-hidden shadow-lg border-2 border-white">
+                                <img 
+                                  src={vendor.founderImage || "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=200"} 
+                                  alt={vendor.founderName}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                              <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 text-white rounded-full flex items-center justify-center border-2 border-white shadow-sm">
+                                <Check size={10} strokeWidth={4} />
+                              </div>
+                            </div>
+                            <div>
+                              <p className="text-sm font-black text-brand-text">{vendor.founderName || 'Add Founder Name'}</p>
+                              <p className="text-[10px] text-brand-text-secondary font-bold uppercase tracking-wider">Managing Director & Visionary</p>
+                              <div className="flex items-center gap-2 mt-1.5">
+                                <span className="text-[10px] font-bold bg-white text-brand-primary px-2 py-0.5 rounded-full border border-brand-primary/10">12+ Years Experience</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       {/* Amenities & Features Section */}
                       <div>
                         <div className="flex justify-between items-center mb-2.5">
@@ -920,6 +1379,31 @@ export default function VendorDetailSheet({
                             )}
                           </div>
                         )}
+                      </div>
+
+                      {/* Founder Info Section */}
+                      <div className="pt-4 border-t border-dashed border-gray-100">
+                        <h4 className="text-xs font-semibold text-brand-text uppercase tracking-wider mb-3">
+                          Meet the Founder
+                        </h4>
+                        <div className="flex items-center gap-4 bg-brand-bg/50 p-4 rounded-2xl border border-brand-border">
+                          <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-brand-primary shadow-sm">
+                            <img 
+                              src={vendor.founderImage || "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&q=80&w=200"} 
+                              alt={vendor.founderName}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          </div>
+                          <div>
+                            <p className="text-sm font-black text-brand-text">{vendor.founderName || 'Founder Name'}</p>
+                            <p className="text-[10px] text-brand-text-secondary font-bold uppercase tracking-wider">Visionary & Lead Strategist</p>
+                            <div className="flex items-center gap-2 mt-1.5">
+                              <ShieldCheck size={12} className="text-brand-primary" />
+                              <span className="text-[9px] font-black text-brand-primary uppercase">Identity Verified</span>
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
 

@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
-import { getAuthInstance, getDb } from './lib/firebase';
+import { getAuthInstance, getDb, handleFirestoreError, OperationType } from './lib/firebase';
 import { doc, getDoc, collection, onSnapshot } from 'firebase/firestore';
 import { Helmet } from 'react-helmet-async';
 import { 
@@ -26,30 +26,35 @@ import VoiceSearchModal from './components/VoiceSearchModal';
 import VendorCard from './components/VendorCard';
 import VendorDetailSheet from './components/VendorDetailSheet';
 import SplashCarousel from './components/SplashCarousel';
+import CartFloatingBar from './components/CartFloatingBar';
 
 // Deterministic availability evaluator
-export const isVendorAvailable = (vendorId: string, dateStr: string): boolean => {
-  if (!dateStr) return true;
-  const date = new Date(dateStr);
-  const day = date.getDate();
-  if (isNaN(day)) return true;
+export const isVendorAvailable = (vendorId: string, startDateStr: string, endDateStr?: string): boolean => {
+  if (!startDateStr) return true;
+  const start = new Date(startDateStr);
+  const end = endDateStr ? new Date(endDateStr) : start;
   
-  // Custom deterministic booking status
-  if (vendorId === 'v1' && (day % 10 === 5 || day % 10 === 0)) return false; // Royal Grand Pavilion
-  if (vendorId === 'v7' && (day % 10 === 3 || day % 10 === 7)) return false; // Sea Breeze Banquets
-  if (vendorId === 'v3' && day % 10 === 0) return false;                     // Focus Arts Photographers
-  if (vendorId === 'v4' && day % 10 === 8) return false;                     // DJ Rohit
-  if (vendorId === 'v5' && day % 10 === 4) return false;                     // Saffron & Spice Catering
-  if (vendorId === 'v6' && day % 10 === 9) return false;                     // Suhani Makeup
-  if (vendorId === 'v8' && day % 10 === 6) return false;                     // Royal Feast Caterers
-  
+  const current = new Date(start);
+  while (current <= end) {
+    const day = current.getDate();
+    if (!isNaN(day)) {
+      if (vendorId === 'v1' && (day % 10 === 5 || day % 10 === 0)) return false;
+      if (vendorId === 'v7' && (day % 10 === 3 || day % 10 === 7)) return false;
+      if (vendorId === 'v3' && day % 10 === 0) return false;
+      if (vendorId === 'v4' && day % 10 === 8) return false;
+      if (vendorId === 'v5' && day % 10 === 4) return false;
+      if (vendorId === 'v6' && day % 10 === 9) return false;
+      if (vendorId === 'v8' && day % 10 === 6) return false;
+    }
+    current.setDate(current.getDate() + 1);
+  }
   return true;
 };
 
 export default function App() {
   // Navigation State
   const [activeTab, setActiveTab] = useState<'home' | 'explore' | 'bookings' | 'messages' | 'profile'>('home');
-  const [currentCity, setCurrentCity] = useState('Mumbai');
+  const [currentCity, setCurrentCity] = useState('Kolhapur');
   const [isLocationOpen, setIsLocationOpen] = useState(false);
   const [isVoiceOpen, setIsVoiceOpen] = useState(false);
 
@@ -71,21 +76,31 @@ export default function App() {
   // Authentication persistence
   useEffect(() => {
     const authInstance = getAuthInstance();
-    const unsubscribe = onAuthStateChanged(authInstance, async (user) => {
+    const unsubscribe = onAuthStateChanged(authInstance, (user) => {
       if (user) {
-        // Fetch role from Firestore
-        const userDoc = await getDoc(doc(getDb(), 'users', user.uid));
-        if (userDoc.exists()) {
-          const userData = userDoc.data();
-          setCurrentUser((prev: any) => ({ ...prev, ...user, ...userData }));
-          setIsAdmin(userData.role === 'admin' || userData.role === 'master_admin');
-          setIsMasterAdmin(userData.role === 'master_admin');
-        } else {
-          // Default user
-          setCurrentUser((prev: any) => ({ ...prev, ...user, role: 'user' }));
-          setIsAdmin(false);
-          setIsMasterAdmin(false);
-        }
+        // Use onSnapshot for user profile to handle offline state gracefully and real-time updates
+        const userRef = doc(getDb(), 'users', user.uid);
+        const unsubProfile = onSnapshot(userRef, (userDoc) => {
+          if (userDoc.exists()) {
+            const userData = userDoc.data();
+            setCurrentUser((prev: any) => ({ ...prev, ...user, ...userData }));
+            setIsAdmin(userData.role === 'admin' || userData.role === 'master_admin');
+            setIsMasterAdmin(userData.role === 'master_admin');
+          } else {
+            // Default user
+            setCurrentUser((prev: any) => ({ ...prev, ...user, role: 'user' }));
+            setIsAdmin(false);
+            setIsMasterAdmin(false);
+          }
+        }, (error) => {
+          console.warn("Profile fetch error (might be offline):", error);
+          // Fallback if we have some data or just keep current state
+          if (!currentUser) {
+            setCurrentUser({ ...user, role: 'user' });
+          }
+        });
+
+        return () => unsubProfile();
       } else {
         setCurrentUser(null);
         setIsAdmin(false);
@@ -158,22 +173,110 @@ export default function App() {
     return Number(localStorage.getItem('parva_logins_count') || '14');
   });
 
-  // Splash Screen dynamic logo URL
-  const [splashLogoUrl, setSplashLogoUrl] = useState<string>(() => {
-    return localStorage.getItem('parva_splash_logo') || '';
-  });
+  // Real-time synchronization for Vendors and Promos from Firestore
+  useEffect(() => {
+    const db = getDb();
+    
+    // Listen for Vendors collection
+    const unsubscribeVendors = onSnapshot(collection(db, 'vendors'), (snapshot) => {
+      if (!snapshot.empty) {
+        const vendorsData = snapshot.docs.map(doc => ({ 
+          id: doc.id, 
+          ...doc.data() 
+        } as Vendor));
+        setVendors(vendorsData);
+        localStorage.setItem('parva_vendors_list', JSON.stringify(vendorsData));
+      }
+    }, (error) => {
+      console.warn("Vendors sync error (might be offline):", error);
+    });
 
+    // Listen for Promos collection
+    const unsubscribePromos = onSnapshot(collection(db, 'promos'), (snapshot) => {
+      if (!snapshot.empty) {
+        const promosData = snapshot.docs.map(doc => ({ 
+          id: doc.id, 
+          ...doc.data() 
+        }));
+        setPromosList(promosData);
+        localStorage.setItem('parva_promos_list', JSON.stringify(promosData));
+      }
+    }, (error) => {
+      console.warn("Promos sync error (might be offline):", error);
+    });
+
+    return () => {
+      unsubscribeVendors();
+      unsubscribePromos();
+    };
+  }, []);
+
+  // Location detection logic
+  const detectLocation = () => {
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition((position) => {
+        // In a real app, we would use reverse geocoding to get the city
+        // For this prototype, we'll simulate finding Mumbai/Pune based on proximity
+        const lat = position.coords.latitude;
+        const lon = position.coords.longitude;
+        
+        // Simulating Mumbai detection
+        if (lat > 18 && lat < 20 && lon > 72 && lon < 74) {
+          setCurrentCity('Mumbai');
+          showNotification('📍 Home location detected: Mumbai');
+        } else {
+          showNotification('📍 Location detected! Showing vendors near you.');
+        }
+      }, (error) => {
+        console.error("Location error:", error);
+        showNotification('Unable to detect location. Please select manually.');
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (localStorage.getItem('parva_location_detected') !== 'true') {
+      detectLocation();
+      localStorage.setItem('parva_location_detected', 'true');
+    }
+  }, []);
   // Search and Filter State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedExploreCategory, setSelectedExploreCategory] = useState<string>('all');
+  const [exploreOccasion, setExploreOccasion] = useState<string>('All');
   const [priceRange, setPriceRange] = useState<number>(200000);
+  const [selectedServices, setSelectedServices] = useState<any[]>([]);
   const [sortBy, setSortBy] = useState<'rating' | 'trust' | 'priceAsc' | 'priceDesc'>('trust');
 
   // Event planning matcher states
   const [planningEventType, setPlanningEventType] = useState('Wedding');
-  const [planningDate, setPlanningDate] = useState('2026-11-14'); // Saturday, peak season
-  const [planningGuestSize, setPlanningGuestSize] = useState(250);
+  const [planningStartDate, setPlanningStartDate] = useState<string>(() => {
+    return localStorage.getItem('parva_planning_start_date') || new Date().toISOString().split('T')[0];
+  });
+  const [planningEndDate, setPlanningEndDate] = useState<string>(() => {
+    return localStorage.getItem('parva_planning_end_date') || new Date().toISOString().split('T')[0];
+  });
+  const [planningGuestSize, setPlanningGuestSize] = useState<number>(() => {
+    return Number(localStorage.getItem('parva_planning_guest_size') || '100');
+  });
+  const [planningBudget, setPlanningBudget] = useState<number>(() => {
+    return Number(localStorage.getItem('parva_planning_budget') || '500000');
+  });
+
+  // Compatibility aliases for older components
+  const planningDate = planningStartDate;
+  const setPlanningDate = setPlanningStartDate;
+
+  const [minPrice, setMinPrice] = useState(0);
+  const [maxPrice, setMaxPrice] = useState(200000);
   const [isPlannerActive, setIsPlannerActive] = useState(true);
+
+  useEffect(() => {
+    localStorage.setItem('parva_planning_start_date', planningStartDate);
+    localStorage.setItem('parva_planning_end_date', planningEndDate);
+    localStorage.setItem('parva_planning_guest_size', String(planningGuestSize));
+    localStorage.setItem('parva_planning_budget', String(planningBudget));
+  }, [planningStartDate, planningEndDate, planningGuestSize, planningBudget]);
 
   // Unified planner package slots
   const [plannerHall, setPlannerHall] = useState<Vendor | null>(() => {
@@ -399,23 +502,6 @@ export default function App() {
   const [couponMessage, setCouponMessage] = useState('');
 
   // Auto-scroll hero carousel
-  // Real-time synchronization
-  useEffect(() => {
-    const db = getDb();
-
-    // Promos
-    const unsubPromos = onSnapshot(collection(db, 'promos'), (snapshot) => {
-      const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      if (data.length > 0) {
-        setPromosList(data);
-      }
-    });
-
-    return () => {
-      unsubPromos();
-    };
-  }, []);
-
   useEffect(() => {
     if (promosList.length === 0) return;
     const timer = setInterval(() => {
@@ -429,7 +515,7 @@ export default function App() {
     if (e) {
       e.stopPropagation();
     }
-    setWishlist((prev) =>
+    setWishlist((prev = []) =>
       prev.includes(vendorId) ? prev.filter((id) => id !== vendorId) : [...prev, vendorId]
     );
     showNotification('Wishlist updated!');
@@ -935,8 +1021,8 @@ export default function App() {
 
   // Determine event suitability for Zomato-style precise matching
   const isVendorSuitedForEvent = (vendor: Vendor, eventType: string): boolean => {
-    const et = eventType.toLowerCase();
-    const cat = vendor.category.toLowerCase();
+    const et = (eventType || '').toLowerCase();
+    const cat = (vendor.category || '').toLowerCase();
     
     if (et === 'wedding' || et === 'marriage') {
       // Marriage/Wedding needs grand elements: Halls, Decorators, Photo, Cinema, Makeup, Catering, Cake, Event Planner
@@ -959,33 +1045,44 @@ export default function App() {
   // Filter & Search computation
   const filteredVendors = vendors.filter((vendor) => {
     // City filter match (flexible includes for onboarding detailed locations)
-    const matchesCity = vendor.location.toLowerCase().includes(currentCity.toLowerCase());
+    const matchesCity = (vendor.location || '').toLowerCase().includes((currentCity || '').toLowerCase());
 
     // Suitability check based on selected event type
     const matchesSuitability = isVendorSuitedForEvent(vendor, planningEventType);
 
     const matchesSearch =
-      vendor.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      vendor.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      vendor.tagline.toLowerCase().includes(searchQuery.toLowerCase());
+      (vendor.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (vendor.category || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (vendor.tagline || '').toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesCategory =
       selectedExploreCategory === 'all' ||
-      vendor.category.toLowerCase() === selectedExploreCategory.toLowerCase() ||
-      (selectedExploreCategory === 'wedding' && vendor.category === 'Banquet Hall') ||
-      (selectedExploreCategory === 'birthday' && vendor.category === 'DJ');
+      (vendor.category || '').toLowerCase() === selectedExploreCategory.toLowerCase();
 
-    const matchesPrice = vendor.basePrice <= priceRange;
+    const matchesPrice = (vendor.basePrice || 0) <= priceRange;
+    const matchesOccasion = exploreOccasion === 'All' || (Array.isArray(vendor.occasion) && vendor.occasion.some(o => o.toLowerCase() === exploreOccasion.toLowerCase()));
 
     // Filter by date availability
-    const matchesAvailability = isVendorAvailable(vendor.id, planningDate);
+    const matchesAvailability = isVendorAvailable(vendor.id, planningStartDate, planningEndDate);
+    
+    // Filter by budget
+    const matchesBudget = vendor.basePrice <= planningBudget;
 
-    return matchesCity && matchesSuitability && matchesSearch && matchesCategory && matchesPrice && matchesAvailability;
+    // Filter by guest size (for venues)
+    const matchesGuestSize = vendor.category !== 'Banquet Hall' || 
+      (!vendor.capacity || planningGuestSize <= vendor.capacity);
+
+    return matchesCity && matchesSuitability && matchesSearch && matchesCategory && matchesPrice && matchesAvailability && matchesOccasion && matchesBudget && matchesGuestSize;
   }).sort((a, b) => {
     if (sortBy === 'rating') return b.rating - a.rating;
     if (sortBy === 'trust') return b.trustScore - a.trustScore;
     if (sortBy === 'priceAsc') return a.basePrice - b.basePrice;
     if (sortBy === 'priceDesc') return b.basePrice - a.basePrice;
+    if (sortBy === 'distance') {
+      const distA = parseFloat(a.distance) || 0;
+      const distB = parseFloat(b.distance) || 0;
+      return distA - distB;
+    }
     return 0;
   });
 
@@ -1075,7 +1172,7 @@ export default function App() {
             <div className="w-5 h-5 rounded-full bg-brand-success flex items-center justify-center text-white shrink-0">
               <Check size={12} strokeWidth={3} />
             </div>
-            <p className="text-xs font-semibold tracking-wide flex-1 leading-tight">{successNotification}</p>
+            <p className="text-sm font-semibold tracking-wide flex-1 leading-tight">{successNotification}</p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1086,86 +1183,9 @@ export default function App() {
         {/* ==================== TAB: HOME ==================== */}
         {activeTab === 'home' && (
           <div className="space-y-6" id="home-view-container">
-            {/* Search area with Voice Search */}
-            <div className="space-y-3">
-              <div className="relative flex items-center">
-                <input
-                  type="text"
-                  placeholder="What event are you planning today?"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  onFocus={() => {
-                    setActiveTab('explore');
-                  }}
-                  className="w-full bg-white border border-brand-border hover:border-gray-300 focus:border-brand-primary focus:ring-1 focus:ring-brand-primary outline-none py-3.5 pl-4 pr-12 rounded-[16px] text-xs font-medium text-brand-text shadow-sm placeholder-gray-400 transition"
-                  id="home-search-input"
-                />
-                <button
-                  onClick={() => setIsVoiceOpen(true)}
-                  className="absolute right-3.5 p-2 rounded-full hover:bg-gray-100 text-brand-primary transition"
-                  title="Voice Search"
-                  id="home-mic-btn"
-                >
-                  <Mic size={18} />
-                </button>
-              </div>
-
-              {/* Quick trending tags */}
-              <div className="flex gap-2 items-center overflow-x-auto py-1 no-scrollbar text-[11px]">
-                <span className="text-brand-text-secondary font-medium shrink-0">Trending:</span>
-                {['Wedding Halls', 'Theme Decorators', 'DJs under ₹30k', 'Caterers'].map((tag) => (
-                  <button
-                    key={tag}
-                    onClick={() => {
-                      setSearchQuery(tag.split(' under')[0]);
-                      setActiveTab('explore');
-                    }}
-                    className="bg-white border border-brand-border text-brand-text px-3 py-1 rounded-full hover:border-brand-primary transition shrink-0 font-medium"
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Quick Horizontal Scroll Categories */}
-            <div>
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="font-bold text-brand-text text-sm uppercase tracking-wider">Occasion Categories</h3>
-                <span className="text-xs text-brand-primary font-semibold hover:underline cursor-pointer">View All</span>
-              </div>
-              <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
-                {QUICK_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    onClick={() => {
-                      setSelectedExploreCategory(cat.id);
-                      setActiveTab('explore');
-                    }}
-                    className="flex flex-col items-center shrink-0 snap-center group"
-                    id={`home-category-${cat.id}`}
-                  >
-                    <div className="w-16 h-16 rounded-[20px] overflow-hidden relative shadow-sm border border-brand-border group-hover:scale-105 transition-all mb-1.5 bg-gray-100">
-                      <img
-                        src={cat.image}
-                        alt={cat.name}
-                        className="w-full h-full object-cover group-hover:opacity-90"
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                      />
-                      <div className="absolute inset-0 bg-brand-primary/10 group-hover:bg-transparent transition" />
-                    </div>
-                    <span className="text-xs font-medium text-brand-text group-hover:text-brand-primary transition">
-                      {cat.name}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Hero Auto-Scrolling Promo Carousel */}
+            {/* Hero Auto-Scrolling Promo Carousel (Moved to Top) */}
             {promosList.length > 0 && (
-              <div className="relative rounded-[24px] overflow-hidden shadow-md border border-brand-border bg-white h-[180px]">
+              <div className="relative rounded-[24px] overflow-hidden shadow-xl border border-white/40 bg-white h-[200px] mx-[-4px]">
                 <div className="absolute inset-0">
                   <img
                     src={promosList[heroIndex]?.image || 'https://images.unsplash.com/photo-1519225495810-7512c696505a?auto=format&fit=crop&q=80&w=600'}
@@ -1173,12 +1193,18 @@ export default function App() {
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
                   />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
                 </div>
                   {/* Promo Context */}
-                  <div className="absolute inset-0 p-5 flex flex-col justify-between text-white z-10">
+                  <div className="absolute inset-0 p-6 flex flex-col justify-end text-white z-10">
+                    <div className="space-y-1">
+                      <span className="bg-brand-primary text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-widest">{promosList[heroIndex]?.badge || 'Exclusive'}</span>
+                      <h2 className="text-xl font-black leading-tight drop-shadow-md">{promosList[heroIndex]?.title}</h2>
+                      <p className="text-xs text-white/80 font-medium">{promosList[heroIndex]?.subtitle}</p>
+                    </div>
 
                   {/* Index indicators */}
-                  <div className="flex justify-end items-center mt-auto p-5">
+                  <div className="flex justify-end items-center mt-4">
                     <div className="flex gap-1.5">
                       {promosList.map((_, idx) => (
                         <button
@@ -1194,6 +1220,103 @@ export default function App() {
                 </div>
               </div>
             )}
+
+            {/* Search area with Voice Search */}
+            <div className="space-y-3">
+              <div className="relative flex items-center">
+                <input
+                  type="text"
+                  placeholder="Search for Wedding, Birthday, etc."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onFocus={() => {
+                    setActiveTab('explore');
+                  }}
+                  className="w-full bg-white/60 backdrop-blur-md border border-white/60 hover:border-brand-primary focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 outline-none py-4 pl-4 pr-12 rounded-[20px] text-sm font-bold text-brand-text shadow-lg shadow-black/[0.02] placeholder-gray-400 transition-all"
+                  id="home-search-input"
+                />
+                <button
+                  onClick={() => setIsVoiceOpen(true)}
+                  className="absolute right-3.5 p-2 rounded-full hover:bg-gray-100 text-brand-primary transition"
+                  title="Voice Search"
+                  id="home-mic-btn"
+                >
+                  <Mic size={20} />
+                </button>
+              </div>
+
+              {/* Quick trending tags */}
+              <div className="flex gap-2 items-center overflow-x-auto py-1 no-scrollbar text-[11px]">
+                <span className="text-brand-text-secondary font-black uppercase tracking-tighter shrink-0">Hot:</span>
+                {["Luxe Wedding", "Birthday Decor", "Pool Party", "Cocktail DJ"].map((tag) => (
+                  <button
+                    key={tag}
+                    onClick={() => {
+                      setSearchQuery(tag);
+                      setActiveTab('explore');
+                    }}
+                    className="bg-white/80 backdrop-blur-sm border border-white text-brand-text px-3.5 py-1.5 rounded-xl hover:bg-brand-primary hover:text-white hover:border-brand-primary transition shrink-0 font-bold shadow-sm"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+
+            {/* Quick Horizontal Scroll Categories */}
+            <div>
+              <div className="flex justify-between items-center mb-3">
+                <h3 className="font-bold text-brand-text text-base uppercase tracking-wider">Occasion Categories</h3>
+                <span className="text-sm text-brand-primary font-semibold hover:underline cursor-pointer">View All</span>
+              </div>
+              <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+                {QUICK_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    onClick={() => {
+                      setSelectedExploreCategory(cat.id);
+                      setExploreOccasion(cat.name); // Set occasion filter too
+                      setActiveTab('explore');
+                    }}
+                    className="flex flex-col items-center shrink-0 snap-center group"
+                    id={`home-category-${cat.id}`}
+                  >
+                    <div className="w-16 h-16 rounded-[24px] overflow-hidden relative shadow-lg border border-white/60 group-hover:scale-110 transition-all duration-300 mb-2 bg-gray-100">
+                      <img
+                        src={cat.image}
+                        alt={cat.name}
+                        className="w-full h-full object-cover group-hover:opacity-90"
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="absolute inset-0 bg-brand-primary/5 group-hover:bg-transparent transition" />
+                    </div>
+                    <span className="text-xs font-black text-brand-text group-hover:text-brand-primary transition uppercase tracking-tighter">
+                      {cat.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Second Banner above Trending Vendors */}
+            <div className="relative rounded-[24px] overflow-hidden shadow-xl h-[120px] bg-brand-primary group cursor-pointer" onClick={() => setActiveTab('explore')}>
+              <img 
+                src="https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&q=80&w=1000" 
+                className="w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform duration-700"
+                alt="Banner 2"
+                referrerPolicy="no-referrer"
+              />
+              <div className="absolute inset-0 flex flex-col justify-center p-6 text-white">
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] mb-1">Curated List</span>
+                <h3 className="text-xl font-black italic">Verified Wedding Professionals</h3>
+                <p className="text-xs font-bold text-white/80">Book with trust and zero hidden charges.</p>
+              </div>
+              <div className="absolute right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center">
+                <ArrowRight size={20} />
+              </div>
+            </div>
 
             {/* Trending & Featured Section */}
             <div>
@@ -1217,31 +1340,13 @@ export default function App() {
                     <VendorCard
                       vendor={vendor}
                       onSelect={(v) => setSelectedVendor(v)}
-                      isWishlisted={wishlist.includes(vendor.id)}
+                      isWishlisted={(wishlist || []).includes(vendor.id)}
                       onToggleWishlist={handleToggleWishlist}
                       layout="horizontal"
                     />
                   </div>
                 ))}
               </div>
-            </div>
-
-            {/* Promo Card encouraging to browse by date */}
-            <div className="bg-gradient-to-br from-brand-primary-dark/5 to-brand-accent/5 border border-brand-primary/10 rounded-[24px] p-5">
-              <div className="flex items-center gap-2 mb-2">
-                <CalendarDays className="text-brand-primary animate-bounce" size={20} />
-                <h4 className="font-extrabold text-brand-text text-sm">Find Available Vendors Instantly</h4>
-              </div>
-              <p className="text-xs text-brand-text-secondary leading-relaxed mb-4">
-                Select your preferred celebration date to instantly see verified vendors who are available to host your dream event on that day.
-              </p>
-              <button
-                onClick={() => setActiveTab('explore')}
-                className="w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-semibold py-2.5 rounded-xl transition text-xs flex items-center justify-center gap-1 shadow-md shadow-brand-primary/15"
-              >
-                <span>Browse Available Vendors</span>
-                <ArrowRight size={14} />
-              </button>
             </div>
 
             {/* Extra Section: Top Decorators & Halls near You */}
@@ -1261,7 +1366,7 @@ export default function App() {
                     key={vendor.id}
                     vendor={vendor}
                     onSelect={(v) => setSelectedVendor(v)}
-                    isWishlisted={wishlist.includes(vendor.id)}
+                    isWishlisted={(wishlist || []).includes(vendor.id)}
                     onToggleWishlist={handleToggleWishlist}
                     layout="grid"
                   />
@@ -1274,145 +1379,92 @@ export default function App() {
         {/* ==================== TAB: EXPLORE ==================== */}
         {activeTab === 'explore' && (
           <div className="space-y-5" id="explore-view-container">
-            {/* Search Input block with Auto-Suggest and Spelling suggestions */}
-            <div className="relative">
-              <div className="relative flex items-center">
+            {/* Unified Planning & Search Header */}
+            <div className="bg-white/40 backdrop-blur-xl border border-white/60 rounded-[32px] p-4 shadow-xl shadow-brand-primary/5 space-y-4">
+              <div className="relative">
                 <input
                   type="text"
-                  placeholder="Search vendors (e.g. DJ, Catering, Photography...)"
+                  placeholder="Find Hall, DJ, Catering..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-white border border-brand-border outline-none py-3.5 pl-4 pr-12 rounded-[16px] text-xs font-medium text-brand-text shadow-sm focus:border-brand-primary focus:ring-1 focus:ring-brand-primary transition"
+                  className="w-full bg-white border border-brand-border outline-none py-4 pl-4 pr-12 rounded-[20px] text-sm font-black text-brand-text shadow-sm focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10 transition-all"
                   id="explore-search-input"
                 />
-                {searchQuery ? (
-                  <button
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-12 p-1 rounded-full text-gray-400 hover:text-brand-text"
-                    id="clear-search-btn"
-                  >
-                    <X size={16} />
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => setIsVoiceOpen(true)}
-                    className="absolute right-12 p-2 rounded-full text-brand-primary transition"
-                    id="explore-voice-btn"
-                  >
-                    <Mic size={16} />
-                  </button>
-                )}
-                <div className="absolute right-3.5 p-2 text-brand-text-secondary">
-                  <Filter size={16} />
-                </div>
+                <button
+                  onClick={() => setIsVoiceOpen(true)}
+                  className="absolute right-4 p-2 text-brand-primary"
+                >
+                  <Mic size={20} />
+                </button>
               </div>
 
-              {/* Real-time spelling / availability auto-suggest dropdown */}
-              {searchQuery.trim().length > 0 && (
-                <div className="absolute left-0 right-0 mt-1 bg-white rounded-2xl border border-brand-border shadow-xl z-50 overflow-hidden divide-y divide-gray-100 max-h-[220px] overflow-y-auto">
-                  {vendors
-                    .filter((v) => {
-                      const query = searchQuery.toLowerCase();
-                      return (
-                        v.name.toLowerCase().includes(query) ||
-                        v.category.toLowerCase().includes(query) ||
-                        v.location.toLowerCase().includes(query) ||
-                        (v.tagline && v.tagline.toLowerCase().includes(query))
-                      );
-                    })
-                    .map((vendor) => {
-                      const isAvail = isVendorAvailable(vendor.id, planningDate);
-                      return (
-                        <button
-                          key={vendor.id}
-                          onClick={() => {
-                            setSearchQuery(vendor.name);
-                          }}
-                          className="w-full px-4 py-2.5 hover:bg-gray-50 flex items-center justify-between text-left transition"
-                        >
-                          <div>
-                            <span className="font-extrabold text-xs text-brand-text block">{vendor.name}</span>
-                            <span className="text-[10px] text-brand-text-secondary uppercase">{vendor.category} • {vendor.location}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {isAvail ? (
-                              <span className="bg-emerald-50 text-emerald-700 border border-emerald-200/50 text-[8px] font-black uppercase px-2 py-0.5 rounded">
-                                Available Today
-                              </span>
-                            ) : (
-                              <span className="bg-rose-50 text-rose-700 border border-rose-200/50 text-[8px] font-black uppercase px-2 py-0.5 rounded">
-                                Booked
-                              </span>
-                            )}
-                            <ChevronRight size={12} className="text-gray-400" />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  {vendors.filter((v) => {
-                    const query = searchQuery.toLowerCase();
-                    return (
-                      v.name.toLowerCase().includes(query) ||
-                      v.category.toLowerCase().includes(query) ||
-                      v.location.toLowerCase().includes(query) ||
-                      (v.tagline && v.tagline.toLowerCase().includes(query))
-                    );
-                  }).length === 0 && (
-                    <div className="p-4 text-center text-xs text-brand-text-secondary">
-                      No matching vendors found for "{searchQuery}". Try spelling other wedding services!
-                    </div>
-                  )}
+              {/* Advanced Planning Funnel integrated into Explore Header */}
+              <div className="bg-white/80 rounded-2xl p-4 border border-white/60 shadow-inner space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-brand-primary">
+                    <Calendar size={16} />
+                    <h4 className="text-[10px] font-black uppercase tracking-widest">Select Event Period</h4>
+                  </div>
+                  <span className="text-[9px] font-bold text-brand-text-secondary">Instant Availability Check</span>
                 </div>
-              )}
-            </div>
+                
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="bg-gray-50/50 border border-brand-border rounded-xl p-2.5">
+                    <p className="text-[8px] text-brand-text-secondary font-black uppercase tracking-wider mb-1">Starts</p>
+                    <input 
+                      type="date"
+                      value={planningStartDate}
+                      onChange={(e) => setPlanningStartDate(e.target.value)}
+                      className="w-full bg-transparent border-none outline-none text-[11px] font-extrabold text-brand-text cursor-pointer"
+                    />
+                  </div>
+                  <div className="bg-gray-50/50 border border-brand-border rounded-xl p-2.5">
+                    <p className="text-[8px] text-brand-text-secondary font-black uppercase tracking-wider mb-1">Ends</p>
+                    <input 
+                      type="date"
+                      value={planningEndDate}
+                      onChange={(e) => setPlanningEndDate(e.target.value)}
+                      className="w-full bg-transparent border-none outline-none text-[11px] font-extrabold text-brand-text cursor-pointer"
+                    />
+                  </div>
+                </div>
 
-            {/* Elegant Date & Guest Selector to filter vendors */}
-            <div className="bg-white rounded-[24px] border border-brand-border p-5 shadow-sm font-sans space-y-4" id="explore-date-filter-box">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-brand-primary-light flex items-center justify-center text-brand-primary shrink-0">
-                    <Calendar size={18} className="text-brand-primary-dark" />
+                <div className="pt-2 border-t border-gray-100/60">
+                  <div className="flex justify-between items-center mb-1.5">
+                    <div className="flex items-center gap-1.5 text-brand-text-secondary">
+                      <Users size={12} />
+                      <p className="text-[9px] font-black uppercase tracking-wider">Estimated Guest Size</p>
+                    </div>
+                    <span className="text-xs font-black text-brand-primary">{planningGuestSize} Guests</span>
                   </div>
-                  <div>
-                    <h4 className="font-extrabold text-brand-text text-xs leading-tight">Filter by Event Date</h4>
-                    <p className="text-[10px] text-brand-text-secondary mt-0.5">Showing only available vendors on this date</p>
-                  </div>
-                </div>
-                <div className="relative">
-                  <input
-                    type="date"
-                    value={planningDate}
-                    onChange={(e) => setPlanningDate(e.target.value)}
-                    className="bg-[#FCFBF8] border border-brand-border rounded-xl px-3 py-1.5 text-xs font-bold text-brand-text outline-none focus:border-brand-primary transition"
-                    id="explore-date-picker"
+                  <input 
+                    type="range" 
+                    min="10" 
+                    max="2000" 
+                    step="10"
+                    value={planningGuestSize}
+                    onChange={(e) => setPlanningGuestSize(Number(e.target.value))}
+                    className="w-full accent-brand-primary h-1.5"
                   />
                 </div>
-              </div>
 
-              {/* Guest Count Selector widget */}
-              <div className="pt-3 border-t border-dashed border-gray-100 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Users size={15} className="text-brand-primary" />
-                    <span className="text-[11px] font-bold text-brand-text uppercase tracking-wider">Expected Guest Count</span>
+                <div className="pt-2 border-t border-gray-100/60">
+                  <div className="flex justify-between items-center mb-1.5">
+                    <div className="flex items-center gap-1.5 text-brand-text-secondary">
+                      <DollarSign size={12} />
+                      <p className="text-[9px] font-black uppercase tracking-wider">Max Budget (Base Price)</p>
+                    </div>
+                    <span className="text-xs font-black text-brand-primary">₹{priceRange.toLocaleString('en-IN')}</span>
                   </div>
-                  <span className="font-extrabold text-brand-primary text-xs bg-brand-primary-light px-2.5 py-1 rounded-lg">
-                    {planningGuestSize} Guests
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min="20"
-                  max="1500"
-                  step="10"
-                  value={planningGuestSize}
-                  onChange={(e) => setPlanningGuestSize(Number(e.target.value))}
-                  className="w-full accent-brand-primary h-1.5 bg-gray-100 rounded-lg cursor-pointer"
-                  id="explore-guest-slider"
-                />
-                <div className="flex justify-between text-[9px] text-brand-text-secondary font-semibold">
-                  <span>Intimate (20)</span>
-                  <span>Grand Banquet (1500)</span>
+                  <input 
+                    type="range" 
+                    min="1000" 
+                    max="500000" 
+                    step="1000"
+                    value={priceRange}
+                    onChange={(e) => setPriceRange(Number(e.target.value))}
+                    className="w-full accent-brand-primary h-1.5"
+                  />
                 </div>
               </div>
             </div>
@@ -1442,6 +1494,22 @@ export default function App() {
                   id={`cat-pill-${cat.toLowerCase().replace(/\s+/g, '-')}`}
                 >
                   {cat}
+                </button>
+              ))}
+            </div>
+            {/* Occasion Filter Pills */}
+            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+              {['All', 'Wedding', 'Birthday', 'Corporate', 'Festival', 'Housewarming', 'Anniversary', 'Baby Shower'].map((occ) => (
+                <button
+                  key={occ}
+                  onClick={() => setExploreOccasion(occ)}
+                  className={`px-4 py-2 rounded-lg text-[11px] font-bold shrink-0 transition border ${
+                    exploreOccasion === occ
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-white border-brand-border text-brand-text hover:border-amber-200'
+                  }`}
+                >
+                  {occ}
                 </button>
               ))}
             </div>
@@ -1511,17 +1579,17 @@ export default function App() {
               ) : (
                 <div className="space-y-4">
                   {filteredVendors.map((vendor) => {
-                    const isAvailable = isVendorAvailable(vendor.id, planningDate);
+                    const isAvailable = isVendorAvailable(vendor.id, planningStartDate, planningEndDate);
 
                     return (
                       <VendorCard
                         key={vendor.id}
                         vendor={vendor}
                         onSelect={(v) => setSelectedVendor(v)}
-                        isWishlisted={wishlist.includes(vendor.id)}
+                        isWishlisted={(wishlist || []).includes(vendor.id)}
                         onToggleWishlist={handleToggleWishlist}
                         layout="grid"
-                        planningDate={planningDate}
+                        planningDate={planningStartDate}
                         isAvailable={isAvailable}
                       />
                     );
@@ -1705,7 +1773,7 @@ export default function App() {
                           id: `b-new-${Date.now()}`,
                           vendor: bundledItems[0].vendor,
                           selectedServices: bundledItems.map(item => item.service),
-                          eventDate: planningDate,
+                          eventDate: planningStartDate,
                           eventType: planningEventType,
                           status: 'Pending',
                           totalPrice: totalVal,
@@ -1766,12 +1834,18 @@ export default function App() {
             </div>
 
             {bookings.length === 0 ? (
-              <div className="bg-white rounded-[24px] border border-brand-border p-10 text-center shadow-sm">
+              <div className="bg-white rounded-[24px] border border-brand-border p-10 text-center shadow-sm flex flex-col items-center">
+                <img 
+                  src="/src/assets/images/no_bookings_illustration_1783773107501.jpg" 
+                  alt="No bookings yet" 
+                  className="w-48 h-48 mb-6 object-contain"
+                  referrerPolicy="no-referrer"
+                />
                 <p className="text-sm font-semibold text-brand-text mb-1">No active bookings yet</p>
-                <p className="text-xs text-brand-text-secondary mb-4">Add services to your bundle and book to track them live!</p>
+                <p className="text-xs text-brand-text-secondary mb-6 max-w-[240px] mx-auto">Add services to your bundle and book to track them live!</p>
                 <button
                   onClick={() => setActiveTab('explore')}
-                  className="bg-brand-primary text-white px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-md shadow-brand-primary/15"
+                  className="bg-brand-primary text-white px-8 py-3 rounded-xl text-xs font-bold transition shadow-md shadow-brand-primary/15 active:scale-95"
                 >
                   Explore Vendors
                 </button>
@@ -2957,7 +3031,7 @@ export default function App() {
                                   phone: adminVendorPhone || '',
                                   whatsapp: adminVendorWhatsapp || '',
                                   instagram: adminVendorInstagram || '',
-                                  founder: adminVendorCategory === 'Event Planner' ? (adminVendorFounder || 'Aditya Deshmukh') : undefined,
+                                  founderName: adminVendorCategory === 'Event Planner' ? (adminVendorFounder || 'Aditya Deshmukh') : undefined,
                                   experience: adminVendorCategory === 'Event Planner' ? (adminVendorExperience || '10 Years') : undefined
                                 };
                                 const updatedList = [newVendor, ...vendors];
@@ -3218,7 +3292,7 @@ export default function App() {
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 gap-4">
-                      {vendors.filter((v) => wishlist.includes(v.id)).map((vendor) => (
+                      {vendors.filter((v) => (wishlist || []).includes(v.id)).map((vendor) => (
                         <VendorCard
                           key={vendor.id}
                           vendor={vendor}
@@ -3297,20 +3371,28 @@ export default function App() {
               {isActive && (
                 <motion.div
                   layoutId="active-nav-glow"
-                  className="absolute inset-0 bg-brand-primary-light rounded-xl -z-10"
+                  className="absolute inset-0 bg-brand-primary/15 rounded-xl -z-10"
                   transition={{ type: 'spring', stiffness: 350, damping: 25 }}
                 />
               )}
 
               {/* Icon */}
               <div className={`transition-transform duration-300 ${isActive ? 'scale-110 text-brand-primary' : 'text-brand-text-secondary hover:text-brand-text'}`}>
-                <IconComponent size={20} strokeWidth={isActive ? 2.5 : 2} />
+                <IconComponent size={20} strokeWidth={isActive ? 3 : 2} />
               </div>
 
               {/* Label */}
-              <span className={`text-[9px] mt-1 font-bold transition-colors ${isActive ? 'text-brand-primary-dark font-extrabold' : 'text-brand-text-secondary'}`}>
+              <span className={`text-[9px] mt-1 font-bold transition-colors ${isActive ? 'text-brand-primary font-black' : 'text-brand-text-secondary'}`}>
                 {item.label}
               </span>
+
+              {/* Active Underline Indicator */}
+              {isActive && (
+                <motion.div 
+                  layoutId="nav-underline"
+                  className="absolute -bottom-1.5 w-1 h-1 rounded-full bg-brand-primary"
+                />
+              )}
 
               {/* Unread indicators badge */}
               {item.badge && item.badge > 0 ? (
@@ -3352,11 +3434,15 @@ export default function App() {
           bundledServices={bundledItems.filter(item => item.vendor.id === selectedVendor.id).map(item => item.service)}
           onAddServiceToBundle={(service) => handleAddServiceToBundle(selectedVendor, service)}
           onRemoveServiceFromBundle={(serviceName) => handleRemoveServiceFromBundle(selectedVendor.id, serviceName)}
-          isWishlisted={wishlist.includes(selectedVendor.id)}
+          isWishlisted={(wishlist || []).includes(selectedVendor.id)}
           onToggleWishlist={() => handleToggleWishlist(selectedVendor.id)}
           onShowNotification={showNotification}
           currentUser={currentUser}
-          onTriggerLogin={() => setActiveTab('profile')}
+          onTriggerLogin={(onSuccess) => {
+            const cached = localStorage.getItem('parva_user');
+            if (cached) setCurrentUser(JSON.parse(cached));
+            if (onSuccess) onSuccess();
+          }}
           onAddLead={(leadData: any) => {
             const newLead = {
               id: `lead-${Date.now()}`,
@@ -3372,6 +3458,9 @@ export default function App() {
             setLeadsList(updated);
             localStorage.setItem('parva_leads_list', JSON.stringify(updated));
           }}
+          planningEventType={planningEventType}
+          planningStartDate={planningStartDate}
+          planningEndDate={planningEndDate}
           planningGuestSize={planningGuestSize}
         />
       )}
@@ -3578,6 +3667,13 @@ export default function App() {
         </div>
       )}
 
+      {/* Persistent Bottom Selection Bar */}
+      <CartFloatingBar
+        itemCount={bundledItems.length}
+        totalPrice={bundledItems.reduce((acc, item) => acc + item.service.price, 0)}
+        onClick={() => setActiveTab('bookings')}
+        isVisible={bundledItems.length > 0 && activeTab !== 'bookings' && activeTab !== 'profile' && !selectedVendor}
+      />
     </div>
   );
 }

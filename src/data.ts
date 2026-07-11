@@ -6,20 +6,20 @@
 import { Vendor, QuickCategory, HeroPromo, ChatMessage, EventPlanner } from './types';
 
 export const CITIES = [
+  'Kolhapur',
+  'Pune',
+  'Nagpur',
+  'Nashik',
   'Mumbai',
   'Delhi NCR',
   'Bangalore',
   'Hyderabad',
-  'Pune',
   'Chennai',
   'Kolkata',
   'Jaipur',
   'Ahmedabad',
   'Lucknow',
-  'Kolhapur',
   'Satara',
-  'Nagpur',
-  'Nashik',
   'Sangli'
 ];
 
@@ -150,7 +150,9 @@ export const VENDORS: Vendor[] = [
       { id: 'r2', userName: 'Rajesh Mehta', userAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120', rating: 4.8, date: 'May 28, 2026', comment: 'Great service. The valets handled the high volume of cars perfectly. The banquet acoustics are world class.' }
     ],
     bookingsCount: 1420,
-    occasion: ['Wedding']
+    occasion: ['Wedding'],
+    capacity: 1200,
+    whatsapp: '919999999999'
   },
   {
     id: 'v2',
@@ -171,6 +173,8 @@ export const VENDORS: Vendor[] = [
       'https://images.unsplash.com/photo-1519225495810-7512c696505a?auto=format&fit=crop&q=80&w=800'
     ],
     location: 'Mumbai',
+    founderName: 'Aditi Sharma',
+    founderImage: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=200',
     features: ['Imported Fresh Flowers', 'Kinetic Light Installations', 'Interactive Photo Booths', 'Pre-Wedding Consultation', 'Eco-Friendly Reusable Materials'],
     services: [
       { name: 'Traditional Marigold Mandap & Stage Decor', price: 45000, description: 'Gorgeous marigold & jasmine ceiling strings, brass accessories, and high-back traditional seating.', unit: 'event' },
@@ -181,7 +185,8 @@ export const VENDORS: Vendor[] = [
       { id: 'r3', userName: 'Karan Johar', userAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'June 25, 2026', comment: 'Aura converted a simple lawn into a gorgeous paradise within just 6 hours! The roses were fresh and smelled amazing.' }
     ],
     bookingsCount: 840,
-    occasion: ['Wedding']
+    occasion: ['Wedding'],
+    whatsapp: '918888888888'
   },
   {
     id: 'v3',
@@ -334,7 +339,8 @@ export const VENDORS: Vendor[] = [
       { id: 'r8', userName: 'Preeti Deshmukh', userAvatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=120', rating: 5, date: 'May 12, 2026', comment: 'The sunset views were absolutely breath-taking! All my guests loved the ocean breeze and the pristine ballroom.' }
     ],
     bookingsCount: 420,
-    occasion: ['Wedding']
+    occasion: ['Wedding'],
+    capacity: 450
   },
   {
     id: 'v8',
@@ -509,7 +515,7 @@ export const VENDORS: Vendor[] = [
     ],
     bookingsCount: 320,
     occasion: ['Wedding'],
-    founder: 'Aditya Deshmukh',
+    founderName: 'Aditya Deshmukh',
     experience: '12 Years',
     whatsapp: '9876543210',
     phone: '9876543210',
@@ -543,7 +549,7 @@ export const VENDORS: Vendor[] = [
     ],
     bookingsCount: 450,
     occasion: ['Wedding'],
-    founder: 'Meera Sen',
+    founderName: 'Meera Sen',
     experience: '8 Years',
     whatsapp: '9988776655',
     phone: '9988776655',

@@ -1,6 +1,6 @@
 {
   "name": "PARVA",
   "description": "The premium mobile-first event marketplace to discover, compare, bundle and book trusted wedding, birthday, and party vendors effortlessly.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

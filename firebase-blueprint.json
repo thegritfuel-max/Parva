@@ -1,0 +1,61 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and role information",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin", "master_admin"],
+          "description": "User access role"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "displayName": {
+          "type": "string"
+        }
+      },
+      "required": ["role"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Service provider information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "city": { "type": "string" },
+        "rating": { "type": "number" },
+        "basePrice": { "type": "number" },
+        "trustScore": { "type": "number" }
+      }
+    },
+    "Promo": {
+      "title": "Promo",
+      "description": "Promotional banners and offers",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "image": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User documents"
+    },
+    "/vendors/{vendorId}": {
+      "schema": "Vendor",
+      "description": "Vendor details"
+    },
+    "/promos/{promoId}": {
+      "schema": "Promo",
+      "description": "Promotional banners"
+    }
+  }
+}

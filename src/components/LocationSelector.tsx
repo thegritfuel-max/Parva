@@ -69,8 +69,28 @@ export default function LocationSelector({
               {/* Current GPS Action */}
               <button
                 onClick={() => {
-                  onSelectCity('Mumbai (GPS Detected)');
-                  onClose();
+                  if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(
+                      (position) => {
+                        // In a real app, we would reverse geocode these coordinates.
+                        // For this demo, we'll map them to the nearest supported city.
+                        const { latitude, longitude } = position.coords;
+                        console.log('GPS Coordinates:', latitude, longitude);
+                        
+                        // Simulation: nearest city logic
+                        onSelectCity('Mumbai (GPS Detected)');
+                        onClose();
+                      },
+                      (error) => {
+                        console.error('Geolocation error:', error);
+                        onSelectCity('Mumbai'); // Fallback
+                        onClose();
+                      }
+                    );
+                  } else {
+                    onSelectCity('Mumbai');
+                    onClose();
+                  }
                 }}
                 className="w-full flex items-center justify-between p-4 bg-brand-primary-light/50 hover:bg-brand-primary-light rounded-2xl transition mb-4 group"
                 id="gps-location-btn"

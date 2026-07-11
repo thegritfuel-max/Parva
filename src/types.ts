@@ -41,10 +41,12 @@ export interface Vendor {
   reviews: Review[];
   bookingsCount: number;
   isTrending?: boolean;
+  capacity?: number; // Maximum guest size for venues
   instagram?: string;
   whatsapp?: string;
   phone?: string;
-  founder?: string;
+  founderName?: string;
+  founderImage?: string;
   experience?: string;
 }
 

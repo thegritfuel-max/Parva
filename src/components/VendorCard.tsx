@@ -51,10 +51,10 @@ export default function VendorCard({
       <motion.div
         whileTap={{ scale: 0.98 }}
         onClick={() => onSelect(vendor)}
-        className={`bg-white rounded-[20px] border overflow-hidden cursor-pointer hover:shadow-md transition-all duration-300 flex flex-col h-full ${
+        className={`bg-white/40 backdrop-blur-xl border border-white/60 overflow-hidden cursor-pointer hover:shadow-2xl transition-all duration-500 flex flex-col h-full rounded-[32px] shadow-xl shadow-brand-primary/5 ${
           isSelectedInPlanner 
-            ? 'border-brand-success ring-2 ring-brand-success/30 scale-[1.01] shadow-sm' 
-            : 'border-brand-border'
+            ? 'border-brand-success ring-4 ring-brand-success/20 scale-[1.01]' 
+            : 'border-white/60'
         }`}
         id={`vendor-card-${vendor.id}`}
       >
@@ -71,7 +71,7 @@ export default function VendorCard({
           {/* Wishlist Button */}
           <button
             onClick={(e) => onToggleWishlist(vendor.id, e)}
-            className="absolute top-3 right-3 z-10 p-2.5 rounded-full bg-white/90 backdrop-blur-md text-brand-text hover:text-brand-primary active:scale-90 transition shadow-sm"
+            className="absolute top-3 right-3 z-10 p-2.5 rounded-full bg-white/60 backdrop-blur-sm text-brand-text hover:text-brand-primary active:scale-90 transition shadow-sm border border-white/20"
             title="Add to wishlist"
             id={`wishlist-btn-${vendor.id}`}
           >
@@ -131,21 +131,24 @@ export default function VendorCard({
               {vendor.tagline}
             </p>
 
-            {vendor.category === 'Event Planner' && (vendor.founder || vendor.experience) && (
+            {vendor.category === 'Event Planner' && (vendor.founderName || vendor.experience) && (
               <div className="flex gap-2 text-[10px] mb-2 bg-indigo-50/50 text-indigo-700 font-medium px-2 py-1 rounded-lg border border-indigo-100/60 w-fit">
-                {vendor.founder && <span>Founder: <strong>{vendor.founder}</strong></span>}
-                {vendor.founder && vendor.experience && <span className="text-indigo-300">|</span>}
+                {vendor.founderName && <span>Founder: <strong>{vendor.founderName}</strong></span>}
+                {vendor.founderName && vendor.experience && <span className="text-indigo-300">|</span>}
                 {vendor.experience && <span>Exp: <strong>{vendor.experience}</strong></span>}
               </div>
             )}
 
             {/* Location & Response Time */}
             <div className="flex items-center justify-between text-[11px] text-brand-text-secondary mb-2.5 border-b border-gray-50 pb-2">
-              <div className="flex items-center gap-0.5">
-                <MapPin size={11} className="text-gray-400" />
-                <span>{vendor.distance} • {vendor.location}</span>
+              <div className="flex items-center gap-1">
+                <MapPin size={11} className="text-brand-primary" />
+                <span>{vendor.distance}</span>
               </div>
-              <span className="text-brand-primary font-medium">{vendor.responseTime} response</span>
+              <div className="flex items-center gap-1 text-brand-primary font-medium">
+                <Sparkles size={11} className="animate-pulse" />
+                <span>⚡ {vendor.responseTime} response</span>
+              </div>
             </div>
 
             {/* Live Interactive Matcher Feedback row */}
@@ -192,17 +195,17 @@ export default function VendorCard({
 
           {/* Pricing row */}
           <div className="flex items-baseline justify-between mt-auto">
-            <p className="text-[10px] text-brand-text-secondary uppercase font-semibold tracking-wider">
+            <p className="text-[10px] text-gray-500 uppercase font-medium tracking-wider">
               {vendor.category === 'Catering' ? 'Meal Starts At' : vendor.category === 'Event Planner' ? 'Consultation Base' : 'Venue Base Price'}
             </p>
             <div className="text-right">
-              <span className="font-extrabold text-base text-brand-primary-dark">
+              <span className="font-bold text-lg text-brand-primary">
                 ₹{vendor.basePrice >= 100000 
                   ? `${(vendor.basePrice / 100000).toFixed(1)}L` 
                   : vendor.basePrice.toLocaleString('en-IN')
                 }
               </span>
-              <span className="text-[10px] text-brand-text-secondary font-medium">
+              <span className="text-[10px] text-gray-500 font-medium ml-0.5">
                 /{vendor.category === 'Catering' ? 'plate' : vendor.category === 'Event Planner' ? 'event' : 'day'}
               </span>
             </div>
