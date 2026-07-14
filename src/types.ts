@@ -48,6 +48,7 @@ export interface Vendor {
   founderName?: string;
   founderImage?: string;
   experience?: string;
+  busyDates?: string[];
 }
 
 export interface EventPlanner {

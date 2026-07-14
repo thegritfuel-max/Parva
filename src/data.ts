@@ -554,6 +554,153 @@ export const VENDORS: Vendor[] = [
     whatsapp: '9988776655',
     phone: '9988776655',
     instagram: 'https://instagram.com/royalsymphony'
+  },
+  {
+    id: 'v_kp1',
+    name: 'The Shalini Palace Grand Banquet',
+    category: 'Banquet Hall',
+    tagline: 'Heritage lakefront palace banquets with royal Maratha elegance',
+    description: 'Located along the scenic Rankala Lake in Kolhapur, The Shalini Palace Grand Banquet offers majestic black stone arches, Italian marble flooring, and sprawling garden lawns. Perfect for lavish destination weddings and premium heritage banquets.',
+    rating: 4.9,
+    reviewCount: 182,
+    trustScore: 98,
+    distance: '0.5 km',
+    responseTime: '< 10 mins',
+    verified: true,
+    basePrice: 120000,
+    location: 'Kolhapur',
+    images: [
+      'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&q=80&w=800',
+      'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&q=80&w=800'
+    ],
+    videos: ['https://www.youtube.com/shorts/q2Z4FmX1Cg4'],
+    features: ['Lakefront View', 'Sprawling Palace Lawns', 'Valet Parking', 'Heritage Bridal Suites', 'Royal Chandelier Hall'],
+    services: [
+      { name: 'Heritage Ballroom Rental (Full Day)', price: 120000, description: 'Exclusive use of the main palace ballroom, crystal chandeliers, and central air conditioning.', unit: 'day' },
+      { name: 'Rankala Lakefront Lawn Addition', price: 50000, description: 'Outdoor scenic lawn space perfect for wedding pheras or sunset receptions.', unit: 'event' }
+    ],
+    reviews: [],
+    bookingsCount: 240,
+    occasion: ['Wedding'],
+    capacity: 1000,
+    whatsapp: '919900112233'
+  },
+  {
+    id: 'v_kp2',
+    name: 'Sayaji Hotel Ballroom Kolhapur',
+    category: 'Banquet Hall',
+    tagline: 'Five-star contemporary luxury with stellar gourmet catering',
+    description: 'Experience 5-star hospitality in Kolhapur. Sayaji Hotel features state-of-the-art audiovisual setups, central climate control, and award-winning culinary teams crafting absolute masterpieces for wedding sangeets and corporate meets.',
+    rating: 4.8,
+    reviewCount: 145,
+    trustScore: 97,
+    distance: '1.8 km',
+    responseTime: '< 15 mins',
+    verified: true,
+    basePrice: 95000,
+    location: 'Kolhapur',
+    images: [
+      'https://images.unsplash.com/photo-1469371670807-013ccf25f16a?auto=format&fit=crop&q=80&w=800',
+      'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&q=80&w=800'
+    ],
+    videos: ['https://www.youtube.com/shorts/q2Z4FmX1Cg4'],
+    features: ['Five-Star Hospitality', 'Premium LED Screens Integrated', 'Central AC', 'Multi-level Secure Parking', 'Award-winning Culinary Team'],
+    services: [
+      { name: 'Grand Sayaji Ballroom (Full Session)', price: 95000, description: 'Exclusive rental of the acoustic-insulated banquet hall, stage, and dynamic laser lighting.', unit: 'day' }
+    ],
+    reviews: [],
+    bookingsCount: 310,
+    occasion: ['Wedding'],
+    capacity: 800,
+    whatsapp: '919900112244'
+  },
+  {
+    id: 'v_kp3',
+    name: 'Maratha Spices & Authentic Kolhapuri Caterers',
+    category: 'Catering',
+    tagline: 'Legendary Tambda & Pandhra Rassa with royal brass Thali setups',
+    description: 'We bring the authentic flavors of Kolhapur\'s rich culinary heritage to your celebrations. Specializing in legendary Tambda Rassa, Pandhra Rassa, Sukka Mutton, and premium veg Kolhapuri dishes prepared with hand-pounded local spices and presented in royal brass thalis.',
+    rating: 4.9,
+    reviewCount: 220,
+    trustScore: 99,
+    distance: '2.0 km',
+    responseTime: '< 5 mins',
+    verified: true,
+    basePrice: 600,
+    location: 'Kolhapur',
+    images: [
+      'https://images.unsplash.com/photo-1555244162-803834f70033?auto=format&fit=crop&q=80&w=800',
+      'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&q=80&w=800'
+    ],
+    videos: ['https://www.youtube.com/shorts/O46Aorl7b7Y'],
+    features: ['Generational Local Chefs', 'Royal Brass Tableware', 'Live Hand-made Bhakri Counters', 'Strict separate Pure Veg preparation setups'],
+    services: [
+      { name: 'Authentic Maratha Buffet Menu', price: 600, description: 'Authentic local delicacies including Tambda & Pandhra Rassa, Sukka Mutton, Biryani, and handmade Bhakri.', unit: 'plate' },
+      { name: 'Royal Kolhapuri Veg Feast', price: 500, description: 'Famous Veg Kolhapuri, Akkha Masur, Solkadhi, and live jowar bhakri with traditional sweet Shrikhand.', unit: 'plate' }
+    ],
+    reviews: [],
+    bookingsCount: 430,
+    occasion: ['Wedding'],
+    whatsapp: '919900112255'
+  },
+  {
+    id: 'v_kp4',
+    name: 'Rankala Cinematic Studio',
+    category: 'Photographer',
+    tagline: 'Award-winning pre-wedding lakeside shoots and cinematic films',
+    description: 'Capturing the soul and heritage of Kolhapur. We specialize in gorgeous lakefront couple shoots, dynamic drone videography, and multi-camera candid coverage that tells your wedding story like a romantic Bollywood feature film.',
+    rating: 4.9,
+    reviewCount: 94,
+    trustScore: 96,
+    distance: '1.0 km',
+    responseTime: '< 15 mins',
+    verified: true,
+    basePrice: 30000,
+    location: 'Kolhapur',
+    images: [
+      'https://images.unsplash.com/photo-1537633552985-df8429e8048b?auto=format&fit=crop&q=80&w=800',
+      'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&q=80&w=800'
+    ],
+    videos: ['https://www.youtube.com/shorts/36_8p_GPhWc'],
+    features: ['4K DJI Drone Footage', 'Rankala Lake Outdoor Session', 'Sony FX3 Cinema Rigs', 'Leatherbound Heritage Albums', 'Fast Delivery (< 10 Days)'],
+    services: [
+      { name: 'Complete Candid & Cinema Coverage (1 Day)', price: 40000, description: '1 Candid Photographer, 1 Cinema Videographer, 1 Traditional Photographer. Includes cinematic highlights video.', unit: 'day' },
+      { name: 'Rankala Lakefront Pre-Wedding Couple Shoot', price: 20000, description: 'Sunset pre-wedding shoot with custom styling assistance and a 3-minute romantic teaser film.', unit: 'shoot' }
+    ],
+    reviews: [],
+    bookingsCount: 150,
+    occasion: ['Wedding'],
+    whatsapp: '919900112266'
+  },
+  {
+    id: 'v_kp5',
+    name: 'Panhala Royal Planners',
+    category: 'Event Planner',
+    tagline: 'Flawless luxury execution from heritage decor to vendor coordination',
+    description: 'Let our royal coordinators design your perfect wedding in Kolhapur. From Panhala fort theme setup to premium catering management, we handle all logistics, RSVP lists, and vendor contracts seamlessly so you can focus on creating memories.',
+    rating: 4.9,
+    reviewCount: 78,
+    trustScore: 97,
+    distance: '0.2 km',
+    responseTime: '< 10 mins',
+    verified: true,
+    basePrice: 40000,
+    location: 'Kolhapur',
+    images: [
+      'https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&q=80&w=800',
+      'https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&q=80&w=800'
+    ],
+    videos: ['https://www.youtube.com/shorts/O46Aorl7b7Y'],
+    features: ['Fort Thematic Decor Specialization', 'Full RSVP Coordination', 'Guest Transport & Hospitality', 'Budget Optimization'],
+    services: [
+      { name: 'Complete Royal Wedding Management', price: 50000, description: 'End-to-end design, hotel bookings, transportation, live dhol/welcome management, and day-of coordination.', unit: 'event' }
+    ],
+    reviews: [],
+    bookingsCount: 120,
+    occasion: ['Wedding'],
+    founderName: 'Rajvardhan Patil',
+    experience: '7 Years',
+    whatsapp: '919900112277'
   }
 ];
 

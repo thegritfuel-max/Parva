@@ -6,13 +6,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 import { getAuthInstance, getDb, handleFirestoreError, OperationType } from './lib/firebase';
-import { doc, getDoc, collection, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, collection, onSnapshot, setDoc, deleteDoc, getDocs } from 'firebase/firestore';
+import { jsPDF } from 'jspdf';
 import { Helmet } from 'react-helmet-async';
 import { 
   Home, Compass, Calendar, MessageSquare, User, MapPin, Bell, 
-  ShoppingCart, Mic, Sparkles, Filter, ArrowRight, ChevronRight, 
+  ShoppingCart, Mic, Sparkles, Filter, ArrowRight, ChevronRight, ChevronLeft,
   Star, Check, CheckCircle2, Trash2, Send, X, Heart, ShieldCheck, 
-  Info, DollarSign, Gift, ExternalLink, CalendarDays, Users
+  Info, DollarSign, Gift, ExternalLink, CalendarDays, Users, Smartphone, Download, FileText
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -27,10 +28,33 @@ import VendorCard from './components/VendorCard';
 import VendorDetailSheet from './components/VendorDetailSheet';
 import SplashCarousel from './components/SplashCarousel';
 import CartFloatingBar from './components/CartFloatingBar';
+import ShareBookingModal from './components/ShareBookingModal';
+import SharedPlanView from './components/SharedPlanView';
+import { Share2 } from 'lucide-react';
 
 // Deterministic availability evaluator
-export const isVendorAvailable = (vendorId: string, startDateStr: string, endDateStr?: string): boolean => {
+export const isVendorAvailable = (vendorId: string, startDateStr: string, endDateStr?: string, vendorsList?: any[]): boolean => {
   if (!startDateStr) return true;
+  
+  if (vendorsList) {
+    const v = vendorsList.find(item => item.id === vendorId);
+    if (v && v.busyDates && v.busyDates.length > 0) {
+      const start = new Date(startDateStr);
+      const end = endDateStr ? new Date(endDateStr) : start;
+      const current = new Date(start);
+      while (current <= end) {
+        const year = current.getFullYear();
+        const month = String(current.getMonth() + 1).padStart(2, '0');
+        const day = String(current.getDate()).padStart(2, '0');
+        const dateStr = `${year}-${month}-${day}`;
+        if (v.busyDates.includes(dateStr)) {
+          return false;
+        }
+        current.setDate(current.getDate() + 1);
+      }
+    }
+  }
+
   const start = new Date(startDateStr);
   const end = endDateStr ? new Date(endDateStr) : start;
   
@@ -49,6 +73,169 @@ export const isVendorAvailable = (vendorId: string, startDateStr: string, endDat
     current.setDate(current.getDate() + 1);
   }
   return true;
+};
+
+const getUserName = (user: any) => {
+  if (!user) return 'Guest Planner';
+  return user.name || user.displayName || user.email?.split('@')[0] || 'Planner';
+};
+
+const getUserInitials = (user: any) => {
+  const name = getUserName(user);
+  return name ? name.charAt(0).toUpperCase() : 'G';
+};
+
+const getFirstName = (user: any) => {
+  const name = getUserName(user);
+  return name === 'Guest Planner' ? 'Guest Planner' : name.split(' ')[0];
+};
+
+const VendorDashboardCalendar = ({ vendorId, busyDates, bookings, onToggleDate, showNotification }: {
+  vendorId: string;
+  busyDates: string[];
+  bookings: Booking[];
+  onToggleDate: (date: string) => void;
+  showNotification: (msg: string) => void;
+}) => {
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const year = currentDate.getFullYear();
+  const month = currentDate.getMonth();
+
+  // Get booked dates for this vendor
+  const bookedDates = bookings
+    .filter(b => b.vendor.id === vendorId)
+    .map(b => b.eventDate)
+    .filter(Boolean);
+
+  const monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+
+  // Days in month
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  // First day of month (0 = Sun, 1 = Mon...)
+  const firstDayIndex = new Date(year, month, 1).getDay();
+
+  // Prev month filler days
+  const fillerDays = Array(firstDayIndex).fill(null);
+
+  const daysArray = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    daysArray.push(d);
+  }
+
+  const handlePrevMonth = () => {
+    setCurrentDate(new Date(year, month - 1, 1));
+  };
+
+  const handleNextMonth = () => {
+    setCurrentDate(new Date(year, month + 1, 1));
+  };
+
+  return (
+    <div className="bg-white rounded-[24px] border border-brand-border p-5 space-y-4 animate-in fade-in duration-200">
+      <div className="flex justify-between items-center border-b border-gray-100 pb-3">
+        <div>
+          <h4 className="font-black text-indigo-600 uppercase tracking-wider text-[10px] flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-brand-primary animate-ping" />
+            <span>Operational Schedule Manager</span>
+          </h4>
+          <p className="text-[10px] text-brand-text-secondary mt-0.5">Green = Booked, Red = Blocked. Tap dates to toggle block state.</p>
+        </div>
+        
+        {/* Month Selector Controls */}
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={handlePrevMonth}
+            className="p-1.5 rounded-lg border border-brand-border hover:bg-gray-50 active:scale-95 transition"
+          >
+            <ChevronLeft size={14} />
+          </button>
+          <span className="font-extrabold text-xs text-brand-text min-w-[90px] text-center">
+            {monthNames[month]} {year}
+          </span>
+          <button 
+            onClick={handleNextMonth}
+            className="p-1.5 rounded-lg border border-brand-border hover:bg-gray-50 active:scale-95 transition"
+          >
+            <ChevronRight size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Grid calendar */}
+      <div className="space-y-1">
+        {/* Day Header names */}
+        <div className="grid grid-cols-7 gap-1 text-center font-bold text-[9px] text-brand-text-secondary uppercase tracking-wider">
+          <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1">
+          {fillerDays.map((_, i) => (
+            <div key={`fill-${i}`} className="aspect-square bg-gray-50/50 rounded-lg" />
+          ))}
+
+          {daysArray.map((day) => {
+            const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            
+            const isBooked = bookedDates.includes(dateStr);
+            const isBlocked = busyDates.includes(dateStr);
+
+            let dayStyle = "bg-gray-50 hover:bg-gray-100 text-brand-text border border-transparent";
+            let statusText = "";
+
+            if (isBooked) {
+              dayStyle = "bg-emerald-500 text-white font-extrabold shadow-md shadow-emerald-500/20 border border-emerald-400 scale-[1.03]";
+              statusText = "Booked Celebration! 🎉";
+            } else if (isBlocked) {
+              dayStyle = "bg-rose-500 text-white font-extrabold shadow-md shadow-rose-500/20 border border-rose-400 scale-[1.03]";
+              statusText = "Blocked Out 🔒";
+            }
+
+            return (
+              <button
+                key={`day-${day}`}
+                onClick={() => {
+                  if (isBooked) {
+                    showNotification(`🎉 This date is locked for an active customer booking: ${dateStr}. Cannot manually block/unblock!`);
+                  } else {
+                    onToggleDate(dateStr);
+                  }
+                }}
+                className={`aspect-square rounded-xl text-[11px] flex flex-col items-center justify-center relative transition active:scale-90 ${dayStyle}`}
+                title={`${dateStr} ${statusText}`}
+              >
+                <span>{day}</span>
+                {isBooked && (
+                  <span className="absolute bottom-1 w-1 h-1 rounded-full bg-white animate-pulse" />
+                )}
+                {isBlocked && (
+                  <span className="absolute bottom-1 w-1 h-1 rounded-full bg-white" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Legend key indicators */}
+      <div className="flex gap-4 justify-center items-center text-[9px] font-black uppercase tracking-wider text-brand-text-secondary pt-2 border-t border-dashed border-gray-100">
+        <div className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-sm" />
+          <span>Booked Date</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shadow-sm" />
+          <span>Blocked Date</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-gray-200 border border-brand-border" />
+          <span>Available Date</span>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default function App() {
@@ -81,14 +268,20 @@ export default function App() {
         // Use onSnapshot for user profile to handle offline state gracefully and real-time updates
         const userRef = doc(getDb(), 'users', user.uid);
         const unsubProfile = onSnapshot(userRef, (userDoc) => {
+          const cleanUser = {
+            uid: user.uid,
+            email: user.email || '',
+            displayName: user.displayName || '',
+            photoURL: user.photoURL || '',
+          };
           if (userDoc.exists()) {
             const userData = userDoc.data();
-            setCurrentUser((prev: any) => ({ ...prev, ...user, ...userData }));
+            setCurrentUser((prev: any) => ({ ...prev, ...cleanUser, ...userData }));
             setIsAdmin(userData.role === 'admin' || userData.role === 'master_admin');
             setIsMasterAdmin(userData.role === 'master_admin');
           } else {
             // Default user
-            setCurrentUser((prev: any) => ({ ...prev, ...user, role: 'user' }));
+            setCurrentUser((prev: any) => ({ ...prev, ...cleanUser, role: 'user' }));
             setIsAdmin(false);
             setIsMasterAdmin(false);
           }
@@ -96,7 +289,13 @@ export default function App() {
           console.warn("Profile fetch error (might be offline):", error);
           // Fallback if we have some data or just keep current state
           if (!currentUser) {
-            setCurrentUser({ ...user, role: 'user' });
+            const cleanUser = {
+              uid: user.uid,
+              email: user.email || '',
+              displayName: user.displayName || '',
+              photoURL: user.photoURL || '',
+            };
+            setCurrentUser({ ...cleanUser, role: 'user' });
           }
         });
 
@@ -116,44 +315,11 @@ export default function App() {
   });
 
   // Dynamic Vendors, Categories, Promos State
-  const [vendors, setVendors] = useState<Vendor[]>(() => {
-    try {
-      const cached = localStorage.getItem('parva_vendors_list');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return VENDORS;
-  });
+  const [vendors, setVendors] = useState<Vendor[]>(VENDORS);
 
-  const [categoriesList, setCategoriesList] = useState<QuickCategory[]>(() => {
-    try {
-      const cached = localStorage.getItem('parva_categories_list');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return QUICK_CATEGORIES;
-  });
+  const [categoriesList, setCategoriesList] = useState<QuickCategory[]>(QUICK_CATEGORIES);
 
-  const [promosList, setPromosList] = useState<any[]>(() => {
-    try {
-      const cached = localStorage.getItem('parva_promos_list');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return HERO_PROMOS;
-  });
+  const [promosList, setPromosList] = useState<any[]>(HERO_PROMOS);
 
   // Leads list for CSV extraction
   const [leadsList, setLeadsList] = useState<any[]>(() => {
@@ -173,10 +339,53 @@ export default function App() {
     return Number(localStorage.getItem('parva_logins_count') || '14');
   });
 
-  // Real-time synchronization for Vendors and Promos from Firestore
+  // Real-time synchronization for all Firestore collections
   useEffect(() => {
     const db = getDb();
     
+    // Seed database if empty or on initial mount
+    const seedDatabase = async () => {
+      try {
+        const { getDocs, setDoc, getDoc, doc } = await import('firebase/firestore');
+        
+        // Seed default admins list if empty or outdated
+        const masterAdminRef = doc(db, 'admins', 'master_admin');
+        const masterAdminDoc = await getDoc(masterAdminRef);
+        if (!masterAdminDoc.exists() || masterAdminDoc.data()?.username !== 'devansh@parva.com') {
+          await setDoc(masterAdminRef, {
+            username: 'devansh@parva.com',
+            password: 'devansh@9579',
+            isMaster: true
+          });
+          console.log('👑 Seeding complete: Created/Updated Master Admin devansh@parva.com');
+        }
+        
+        // Seed default vendors if empty
+        const vendorsSnap = await getDocs(collection(db, 'vendors'));
+        if (vendorsSnap.empty) {
+          console.log('📦 Seeding default vendors...');
+          for (const vendor of VENDORS) {
+            await setDoc(doc(db, 'vendors', vendor.id), {
+              ...vendor,
+              busyDates: vendor.busyDates || []
+            });
+          }
+        }
+        
+        // Seed default promos if empty
+        const promosSnap = await getDocs(collection(db, 'promos'));
+        if (promosSnap.empty) {
+          console.log('🎟️ Seeding default promos...');
+          for (const promo of HERO_PROMOS) {
+            await setDoc(doc(db, 'promos', promo.id), promo);
+          }
+        }
+      } catch (err) {
+        console.warn('Database seeding error:', err);
+      }
+    };
+    seedDatabase();
+
     // Listen for Vendors collection
     const unsubscribeVendors = onSnapshot(collection(db, 'vendors'), (snapshot) => {
       if (!snapshot.empty) {
@@ -205,11 +414,67 @@ export default function App() {
       console.warn("Promos sync error (might be offline):", error);
     });
 
+    // Listen for Admins collection
+    const unsubscribeAdmins = onSnapshot(collection(db, 'admins'), (snapshot) => {
+      if (!snapshot.empty) {
+        const adminsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setAdminsList(adminsData);
+      }
+    }, (error) => {
+      console.warn("Admins sync error:", error);
+    });
+
+    // Listen for Bookings collection
+    const unsubscribeBookings = onSnapshot(collection(db, 'bookings'), (snapshot) => {
+      if (!snapshot.empty) {
+        const bookingsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setBookings(bookingsData as any);
+      }
+    }, (error) => {
+      console.warn("Bookings sync error:", error);
+    });
+
+    // Listen for Leads collection
+    const unsubscribeLeads = onSnapshot(collection(db, 'leads'), (snapshot) => {
+      if (!snapshot.empty) {
+        const leadsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setLeadsList(leadsData);
+      }
+    }, (error) => {
+      console.warn("Leads sync error:", error);
+    });
+
     return () => {
       unsubscribeVendors();
       unsubscribePromos();
+      unsubscribeAdmins();
+      unsubscribeBookings();
+      unsubscribeLeads();
     };
   }, []);
+
+  // Synchronize Vendor edit form states on login
+  useEffect(() => {
+    if (currentUser?.role === 'vendor' && currentUser.vendorId) {
+      const v = vendors.find(item => item.id === currentUser.vendorId);
+      if (v) {
+        setVendorEditName(v.name || '');
+        setVendorEditTagline(v.tagline || '');
+        setVendorEditDesc(v.description || '');
+        setVendorEditPhone(v.phone || '');
+        setVendorEditVideos((v.videos || []).join(', '));
+        setVendorEditFounder(v.founderName || '');
+        setVendorEditExperience(v.experience || '');
+        setVendorEditWhatsapp(v.whatsapp || '');
+        setVendorEditInsta(v.instagram || '');
+        setVendorEditOccasions(v.occasion || []);
+        setVendorEditFounderImage(v.founderImage || '');
+        if (v.location) {
+          setCurrentCity(v.location);
+        }
+      }
+    }
+  }, [currentUser, vendors]);
 
   // Location detection logic
   const detectLocation = () => {
@@ -242,6 +507,17 @@ export default function App() {
   }, []);
   // Search and Filter State
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+
+  // Debounce search query input to improve filtering performance
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const [selectedExploreCategory, setSelectedExploreCategory] = useState<string>('all');
   const [exploreOccasion, setExploreOccasion] = useState<string>('All');
   const [priceRange, setPriceRange] = useState<number>(200000);
@@ -333,96 +609,43 @@ export default function App() {
   // Vendor Detail Sheet State
   const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
 
+  // Share Booking State
+  const [sharingBooking, setSharingBooking] = useState<Booking | null>(null);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [sharedBookingData, setSharedBookingData] = useState<any | null>(null);
+
+  // Parse shareable booking link from URL on load
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const sharedParam = params.get('sharedBooking');
+    if (sharedParam) {
+      try {
+        const decodedString = decodeURIComponent(
+          atob(sharedParam)
+            .split('')
+            .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+            .join('')
+        );
+        const data = JSON.parse(decodedString);
+        if (data && data.id) {
+          setSharedBookingData(data);
+        }
+      } catch (err) {
+        console.error('Error parsing shared booking:', err);
+      }
+    }
+  }, []);
+
   // Wishlist state
   const [wishlist, setWishlist] = useState<string[]>(['v1', 'v3']);
 
   // Bundling State
-  const [bundledItems, setBundledItems] = useState<{ vendor: Vendor; service: VendorServiceItem }[]>(() => {
-    try {
-      const cached = localStorage.getItem('parva_vendors_list');
-      const vList = cached ? JSON.parse(cached) : VENDORS;
-      const items: { vendor: Vendor; service: VendorServiceItem }[] = [];
-      
-      if (vList && vList[0] && vList[0].services && vList[0].services[0]) {
-        items.push({ vendor: vList[0], service: vList[0].services[0] });
-      }
-      if (vList && vList[4] && vList[4].services && vList[4].services[0]) {
-        items.push({ vendor: vList[4], service: vList[4].services[0] });
-      }
-      if (vList && vList[1] && vList[1].services && vList[1].services[0]) {
-        items.push({ vendor: vList[1], service: vList[1].services[0] });
-      }
-      return items;
-    } catch (e) {
-      const items: { vendor: Vendor; service: VendorServiceItem }[] = [];
-      if (VENDORS[0] && VENDORS[0].services && VENDORS[0].services[0]) {
-        items.push({ vendor: VENDORS[0], service: VENDORS[0].services[0] });
-      }
-      if (VENDORS[4] && VENDORS[4].services && VENDORS[4].services[0]) {
-        items.push({ vendor: VENDORS[4], service: VENDORS[4].services[0] });
-      }
-      if (VENDORS[1] && VENDORS[1].services && VENDORS[1].services[0]) {
-        items.push({ vendor: VENDORS[1], service: VENDORS[1].services[0] });
-      }
-      return items;
-    }
-  });
-
-  // Seeding initial past booking so the tab is highly visual
-  const [bookings, setBookings] = useState<Booking[]>(() => {
-    try {
-      const cached = localStorage.getItem('parva_vendors_list');
-      const vList = cached ? JSON.parse(cached) : VENDORS;
-      const targetVendor = vList && vList[4] ? vList[4] : (vList && vList[0] ? vList[0] : null);
-      if (targetVendor && targetVendor.services && targetVendor.services[0]) {
-        return [
-          {
-            id: 'b-old-1',
-            vendor: targetVendor,
-            selectedServices: [targetVendor.services[0]],
-            eventDate: '2026-05-19',
-            eventType: 'Engagement',
-            status: 'Completed',
-            totalPrice: 120000,
-            bundleDiscount: 0,
-            finalPrice: 120000,
-            paymentStatus: 'Paid',
-            bookingIdString: 'PRV-5839-204'
-          }
-        ];
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    return [];
-  });
+  const [bundledItems, setBundledItems] = useState<{ vendor: Vendor; service: VendorServiceItem }[]>([]);
+  // Bookings State
+  const [bookings, setBookings] = useState<Booking[]>([]);
 
   // Messages / Chat State
-  const [chatThreads, setChatThreads] = useState<ChatThread[]>(() => {
-    try {
-      const cached = localStorage.getItem('parva_vendors_list');
-      const vList = cached ? JSON.parse(cached) : VENDORS;
-      const threads: ChatThread[] = [];
-      if (vList && vList[0]) {
-        threads.push({
-          vendor: vList[0],
-          lastMessage: INITIAL_CHAT_MESSAGES[2],
-          unreadCount: 1
-        });
-      }
-      if (vList && vList[2]) {
-        threads.push({
-          vendor: vList[2],
-          lastMessage: INITIAL_CHAT_MESSAGES[3],
-          unreadCount: 0
-        });
-      }
-      return threads;
-    } catch (e) {
-      console.error(e);
-    }
-    return [];
-  });
+  const [chatThreads, setChatThreads] = useState<ChatThread[]>([]);
   const [activeChatVendorId, setActiveChatVendorId] = useState<string | null>(null);
   const [newMessageText, setNewMessageText] = useState('');
   const [isVendorTyping, setIsVendorTyping] = useState(false);
@@ -441,6 +664,29 @@ export default function App() {
   const [loginIsAdminChecked, setLoginIsAdminChecked] = useState(false);
   const [loginAdminEmail, setLoginAdminEmail] = useState('');
   const [loginAdminPassword, setLoginAdminPassword] = useState('');
+
+  // Unified role selector and custom credentials
+  const [loginRole, setLoginRole] = useState<'user' | 'vendor' | 'admin'>('user');
+  const [loginVendorId, setLoginVendorId] = useState('');
+  const [adminsList, setAdminsList] = useState<any[]>([]);
+  const [newAdminUsername, setNewAdminUsername] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+
+  // Logged-in Vendor Edit States
+  const [vendorEditName, setVendorEditName] = useState('');
+  const [vendorEditTagline, setVendorEditTagline] = useState('');
+  const [vendorEditDesc, setVendorEditDesc] = useState('');
+  const [vendorEditPhone, setVendorEditPhone] = useState('');
+  const [vendorEditVideos, setVendorEditVideos] = useState('');
+  const [vendorEditFounder, setVendorEditFounder] = useState('');
+  const [vendorEditExperience, setVendorEditExperience] = useState('');
+  const [vendorEditWhatsapp, setVendorEditWhatsapp] = useState('');
+  const [vendorEditInsta, setVendorEditInsta] = useState('');
+  const [vendorEditOccasions, setVendorEditOccasions] = useState<string[]>([]);
+  const [vendorNewImage, setVendorNewImage] = useState('');
+  const [vendorNewBusyDate, setVendorNewBusyDate] = useState('');
+  const [vendorEditFounderImage, setVendorEditFounderImage] = useState('');
+  const [vendorSubTab, setVendorSubTab] = useState<'catalogue' | 'dates_leads'>('catalogue');
 
   // Admin Dashboard Sub-tab management
   const [adminSubTab, setAdminSubTab] = useState<'dashboard' | 'onboard' | 'categories' | 'leads'>('dashboard');
@@ -485,6 +731,8 @@ export default function App() {
   const [adminVendorInstagram, setAdminVendorInstagram] = useState('');
   const [adminVendorFounder, setAdminVendorFounder] = useState('');
   const [adminVendorExperience, setAdminVendorExperience] = useState('');
+  const [adminVendorOccasion, setAdminVendorOccasion] = useState<string[]>([]);
+  const [adminVendorIdField, setAdminVendorIdField] = useState('');
 
   // Razorpay payment portal simulation state
   const [isRazorpayOpen, setIsRazorpayOpen] = useState(false);
@@ -504,6 +752,10 @@ export default function App() {
   // Auto-scroll hero carousel
   useEffect(() => {
     if (promosList.length === 0) return;
+    
+    // Safety check: reset index if list shrinks
+    setHeroIndex((prev) => (prev >= promosList.length ? 0 : prev));
+
     const timer = setInterval(() => {
       setHeroIndex((prev) => (prev + 1) % promosList.length);
     }, 5500);
@@ -551,7 +803,7 @@ export default function App() {
     }
 
     // Verify availability
-    if (!isVendorAvailable(vendor.id, planningDate)) {
+    if (!isVendorAvailable(vendor.id, planningDate, undefined, vendors)) {
       showNotification(`⚠️ ${vendor.name} is booked on ${planningDate}.`);
       return;
     }
@@ -701,7 +953,7 @@ export default function App() {
     }
 
     // Double check availability of all selected slots
-    const unavailableSlots = activeSlots.filter(v => !isVendorAvailable(v.id, planningDate));
+    const unavailableSlots = activeSlots.filter(v => !isVendorAvailable(v.id, planningDate, undefined, vendors));
     if (unavailableSlots.length > 0) {
       showNotification(`⚠️ Please swap ${unavailableSlots[0].name}. It is booked on ${planningDate}.`);
       return;
@@ -812,6 +1064,27 @@ export default function App() {
     else if (vendor.category === 'Cake & Desserts') setPlannerCake(vendor);
     else if (vendor.category === 'Fun & Entertainment') setPlannerFun(vendor);
 
+    // Auto sync lead to vendor when added to bundle
+    if (currentUser) {
+      try {
+        const db = getDb();
+        const leadId = `lead-auto-${Date.now()}`;
+        const newLead = {
+          id: leadId,
+          vendorId: vendor.id,
+          name: currentUser.name || 'Anonymous Planner',
+          phone: currentUser.phone || '',
+          email: currentUser.email || '',
+          city: currentUser.city || currentCity || 'Mumbai',
+          budget: `Interested in: ${service.name} (₹${service.price.toLocaleString('en-IN')})`,
+          timestamp: new Date().toLocaleString('en-IN')
+        };
+        setDoc(doc(db, 'leads', leadId), newLead).catch(err => console.error('Error auto-syncing lead on bundle add:', err));
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
     showNotification(`"${service.name}" added to your bundle!`);
   };
 
@@ -863,7 +1136,7 @@ export default function App() {
 
   const handleBookDirectPlan = (planName: string, totalCost: number, vendors: Vendor[]) => {
     // Check if any vendor is unavailable
-    const unavailable = vendors.filter(v => !isVendorAvailable(v.id, planningDate));
+    const unavailable = vendors.filter(v => !isVendorAvailable(v.id, planningDate, undefined, vendors));
     if (unavailable.length > 0) {
       showNotification(`⚠️ Please swap ${unavailable[0].name}. It is booked on ${planningDate}.`);
       return;
@@ -1042,6 +1315,207 @@ export default function App() {
     return true;
   };
 
+  const handleDownloadReceiptPDF = (booking: Booking) => {
+    try {
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4'
+      });
+
+      // Colors
+      const primaryColor = [79, 70, 229]; // #4f46e5 (Indigo)
+      const textColor = [17, 24, 39]; // Gray 900
+      const secondaryTextColor = [107, 114, 128]; // Gray 500
+      const lightBg = [249, 250, 251]; // Gray 50
+
+      // Outer Card Frame
+      doc.setDrawColor(229, 231, 235); // Gray 200
+      doc.rect(10, 10, 190, 277);
+
+      // Header Banner Background
+      doc.setFillColor(243, 244, 246); // Gray 100
+      doc.rect(12, 12, 186, 32, 'F');
+
+      // Parva App Brand Header Logo Circle
+      doc.setFillColor(79, 70, 229);
+      doc.circle(28, 28, 9, 'F');
+      
+      // "P" inside circle
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(20);
+      doc.text('P', 25.5, 31);
+
+      // App Title
+      doc.setTextColor(79, 70, 229);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(22);
+      doc.text('PARVA', 42, 27);
+
+      // Slogan
+      doc.setTextColor(107, 114, 128);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.text('Simplifying Celebrations, Memorable Connections', 42, 33);
+
+      // Receipt Text
+      doc.setTextColor(17, 24, 39);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text('TRANSACTION RECEIPT', 134, 30);
+
+      // Invoice info block
+      doc.setFontSize(9);
+      doc.setFont('Helvetica', 'bold');
+      doc.text(`Receipt ID:`, 15, 58);
+      doc.setFont('Helvetica', 'normal');
+      doc.text(`${booking.id}`, 42, 58);
+
+      doc.setFont('Helvetica', 'bold');
+      doc.text(`Booking Date:`, 15, 64);
+      doc.setFont('Helvetica', 'normal');
+      doc.text(`${booking.eventDate || 'N/A'}`, 42, 64);
+
+      doc.setFont('Helvetica', 'bold');
+      doc.text(`Event Type:`, 15, 70);
+      doc.setFont('Helvetica', 'normal');
+      doc.text(`${booking.eventType || 'Celebration'}`, 42, 70);
+
+      // Status Badge
+      doc.setFillColor(209, 250, 229); // Light green
+      doc.rect(155, 53, 40, 8, 'F');
+      doc.setTextColor(6, 95, 70); // Dark green
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text('PAYMENT SECURED', 159, 58.5);
+
+      // Customer Details Section
+      doc.setFillColor(249, 250, 251); // Light grey background
+      doc.rect(15, 80, 85, 35, 'F');
+      doc.setDrawColor(229, 231, 235);
+      doc.rect(15, 80, 85, 35);
+      
+      doc.setTextColor(79, 70, 229);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text('BILL TO (Planner Info)', 20, 87);
+
+      doc.setTextColor(17, 24, 39);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(getUserName(currentUser), 20, 95);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.text(currentUser?.email || 'thegritfuel@gmail.com', 20, 101);
+      doc.text(`Role: Wedding & Event Planner`, 20, 107);
+
+      // Vendor / Provider details
+      doc.setFillColor(249, 250, 251);
+      doc.rect(110, 80, 85, 35, 'F');
+      doc.rect(110, 80, 85, 35);
+
+      doc.setTextColor(79, 70, 229);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text('SERVICE PROVIDER', 115, 87);
+
+      doc.setTextColor(17, 24, 39);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(booking.vendor.name, 115, 95);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.text(`Category: ${booking.vendor.category}`, 115, 101);
+      doc.text(`Location: ${booking.vendor.location}`, 115, 107);
+
+      // Table Header
+      doc.setFillColor(79, 70, 229);
+      doc.rect(15, 125, 180, 10, 'F');
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text('SI', 18, 131);
+      doc.text('Service Item Description', 30, 131);
+      doc.text('Base Price (INR)', 150, 131);
+
+      // Table Body
+      let currentY = 135;
+      (booking.selectedServices || []).forEach((service, index) => {
+        // Alt background
+        doc.setFillColor(255, 255, 255);
+        doc.rect(15, currentY, 180, 10, 'F');
+        doc.setDrawColor(243, 244, 246);
+        doc.line(15, currentY + 10, 195, currentY + 10);
+
+        doc.setTextColor(17, 24, 39);
+        doc.setFont('Helvetica', 'normal');
+        doc.setFontSize(9);
+        doc.text(`${index + 1}`, 18, currentY + 6);
+        
+        doc.setFont('Helvetica', 'bold');
+        doc.text(service.name, 30, currentY + 6);
+        
+        doc.setFont('Helvetica', 'normal');
+        doc.text(`INR ${service.price.toLocaleString('en-IN')}`, 150, currentY + 6);
+        currentY += 10;
+      });
+
+      // Cost Summary Blocks
+      currentY += 10;
+      doc.setDrawColor(229, 231, 235);
+      doc.line(110, currentY, 195, currentY);
+
+      doc.setTextColor(107, 114, 128);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.text('Subtotal:', 120, currentY + 8);
+      doc.setTextColor(17, 24, 39);
+      doc.text(`INR ${booking.totalPrice.toLocaleString('en-IN')}`, 160, currentY + 8);
+
+      doc.setTextColor(107, 114, 128);
+      doc.text(`Bundle Discount (${booking.bundleDiscount}%):`, 120, currentY + 14);
+      const discountVal = Math.round((booking.totalPrice * booking.bundleDiscount) / 100);
+      doc.setTextColor(220, 38, 38); // Red for discount
+      doc.text(`- INR ${discountVal.toLocaleString('en-IN')}`, 160, currentY + 14);
+
+      // Total Line
+      doc.setDrawColor(79, 70, 229);
+      doc.line(110, currentY + 18, 195, currentY + 18);
+
+      doc.setTextColor(79, 70, 229);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.text('Total Final Paid:', 120, currentY + 24);
+      const finalAmt = booking.totalPrice - discountVal;
+      doc.text(`INR ${finalAmt.toLocaleString('en-IN')}`, 160, currentY + 24);
+
+      // Support Footer
+      doc.setDrawColor(229, 231, 235);
+      doc.line(15, 230, 195, 230);
+
+      doc.setTextColor(107, 114, 128);
+      doc.setFont('Helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.text('Important Notice: This receipt certifies successful payment clearance. The provider has locked their availability for your selected event date.', 15, 238);
+      doc.text('For any questions, support, or alterations to schedules, please visit parva.in/support or email support@parva.in.', 15, 244);
+
+      // Brand Logo in watermark accent
+      doc.setTextColor(243, 244, 246);
+      doc.setFont('Helvetica', 'bold');
+      doc.setFontSize(60);
+      doc.text('PARVA', 65, 210);
+
+      // Save PDF
+      doc.save(`Parva_Receipt_${booking.id}.pdf`);
+      showNotification('📥 Transaction receipt PDF downloaded successfully with official branding!');
+    } catch (e) {
+      console.error(e);
+      showNotification('❌ Error exporting receipt to PDF.');
+    }
+  };
+
   // Filter & Search computation
   const filteredVendors = vendors.filter((vendor) => {
     // City filter match (flexible includes for onboarding detailed locations)
@@ -1051,9 +1525,9 @@ export default function App() {
     const matchesSuitability = isVendorSuitedForEvent(vendor, planningEventType);
 
     const matchesSearch =
-      (vendor.name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (vendor.category || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (vendor.tagline || '').toLowerCase().includes(searchQuery.toLowerCase());
+      (vendor.name || '').toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+      (vendor.category || '').toLowerCase().includes(debouncedSearchQuery.toLowerCase()) ||
+      (vendor.tagline || '').toLowerCase().includes(debouncedSearchQuery.toLowerCase());
 
     const matchesCategory =
       selectedExploreCategory === 'all' ||
@@ -1063,7 +1537,7 @@ export default function App() {
     const matchesOccasion = exploreOccasion === 'All' || (Array.isArray(vendor.occasion) && vendor.occasion.some(o => o.toLowerCase() === exploreOccasion.toLowerCase()));
 
     // Filter by date availability
-    const matchesAvailability = isVendorAvailable(vendor.id, planningStartDate, planningEndDate);
+    const matchesAvailability = isVendorAvailable(vendor.id, planningStartDate, planningEndDate, vendors);
     
     // Filter by budget
     const matchesBudget = vendor.basePrice <= planningBudget;
@@ -1086,15 +1560,489 @@ export default function App() {
     return 0;
   });
 
+  const safeHeroIndex = heroIndex >= promosList.length ? 0 : heroIndex;
+  const currentPromo = promosList[safeHeroIndex];
+
   if (showSplash) {
     return <SplashCarousel onComplete={() => setShowSplash(false)} />;
   }
 
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-brand-bg flex flex-col max-w-md mx-auto shadow-2xl relative border-x border-brand-border overflow-y-auto" id="parva-login-container">
+        <Helmet>
+          <title>Welcome to Parva | Login</title>
+        </Helmet>
+        
+        <AnimatePresence>
+          {successNotification && (
+            <motion.div
+              initial={{ opacity: 0, y: -50, scale: 0.9 }}
+              animate={{ opacity: 1, y: 20, scale: 1 }}
+              exit={{ opacity: 0, y: -20, scale: 0.9 }}
+              className="fixed top-16 left-6 right-6 max-w-[340px] mx-auto bg-brand-text text-white px-4 py-3 rounded-xl shadow-xl z-50 flex items-center gap-2.5 border border-white/10"
+            >
+              <div className="w-6 h-6 rounded-full bg-brand-success flex items-center justify-center shrink-0">
+                <Check size={12} strokeWidth={3} />
+              </div>
+              <p className="text-sm font-semibold tracking-wide flex-1 leading-tight">{successNotification}</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        
+        <div className="p-6 pt-12 flex-1 flex flex-col justify-center">
+            {/* GATED ACCESS: Unified Multi-Role Login Gateway */}
+            <div className="bg-white rounded-[28px] border border-brand-border p-6 shadow-sm space-y-5 animate-in fade-in duration-300">
+              <div className="text-center space-y-1.5">
+                <div className="w-14 h-14 rounded-2xl overflow-hidden bg-white flex items-center justify-center mx-auto shadow-sm border border-brand-border">
+                  <img src="https://i.postimg.cc/mgk6dNNd/parva-logo.png" className="w-12 h-12 object-contain" alt="PARVA Logo" referrerPolicy="no-referrer" />
+                </div>
+                <h3 className="font-extrabold text-brand-text text-base">Welcome to PARVA</h3>
+                <p className="text-xs text-brand-text-secondary">Unlock verified event vendors, contact links & customized planner tools</p>
+              </div>
+
+              {/* Sub-tab selection for User, Vendor, and Admin Roles */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 bg-gray-50 rounded-xl border border-brand-border">
+                {[
+                  { id: 'user', label: 'User Portal' },
+                  { id: 'vendor', label: 'Vendor Hub' },
+                  { id: 'admin', label: 'Admin Console' }
+                ].map((role) => (
+                  <button
+                    key={role.id}
+                    onClick={() => setLoginRole(role.id as any)}
+                    className={`py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition duration-200 ${
+                      loginRole === role.id
+                        ? 'bg-brand-primary text-white shadow-sm'
+                        : 'text-brand-text-secondary hover:text-brand-text'
+                    }`}
+                  >
+                    {role.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-4">
+                {loginRole === 'user' && (
+                  /* User Sign Up Form */
+                  <div className="space-y-3.5">
+                    {/* Google Sign-In Button */}
+                    <button
+                      onClick={async () => {
+                        try {
+                          const { GoogleAuthProvider, signInWithPopup } = await import('firebase/auth');
+                          const provider = new GoogleAuthProvider();
+                          const result = await signInWithPopup(getAuthInstance(), provider);
+                          const user = result.user;
+                          
+                          const newUser = {
+                            name: user.displayName || 'User',
+                            email: user.email || '',
+                            phone: '',
+                            city: 'Mumbai',
+                            role: 'user'
+                          };
+                          setCurrentUser(newUser);
+                          localStorage.setItem('parva_user', JSON.stringify(newUser));
+                          
+                          // Save user to Firestore
+                          const db = getDb();
+                          const { doc, setDoc } = await import('firebase/firestore');
+                          await setDoc(doc(db, 'users', user.uid), newUser);
+                          
+                          showNotification('🎉 Google Sign-In Successful! Welcome to PARVA.');
+                        } catch (error) {
+                          console.error('Error signing in:', error);
+                          showNotification('Error signing in. Please try again.');
+                        }
+                      }}
+                      className="w-full flex items-center justify-center gap-2.5 bg-white hover:bg-gray-50 border border-brand-border rounded-xl py-3 px-4 text-xs font-bold text-brand-text shadow-sm transition active:scale-[0.99]"
+                      type="button"
+                    >
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                      </svg>
+                      <span>Sign in with Google</span>
+                    </button>
+
+                    <div className="flex items-center gap-3 my-1">
+                      <div className="h-px bg-gray-100 flex-1" />
+                      <span className="text-[8px] font-bold text-brand-text-secondary uppercase tracking-widest">or register manually</span>
+                      <div className="h-px bg-gray-100 flex-1" />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">Full Name</label>
+                      <input
+                        type="text"
+                        placeholder="Devansh Sharma"
+                        value={loginName}
+                        onChange={(e) => setLoginName(e.target.value)}
+                        className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">WhatsApp Phone</label>
+                        <input
+                          type="tel"
+                          placeholder="9999912345"
+                          value={loginPhone}
+                          onChange={(e) => setLoginPhone(e.target.value)}
+                          className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">Target City</label>
+                        <select
+                          value={loginCity}
+                          onChange={(e) => setLoginCity(e.target.value)}
+                          className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
+                        >
+                          {['Mumbai', 'Delhi NCR', 'Bangalore', 'Pune', 'Kolhapur'].map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">Email Address</label>
+                      <input
+                        type="email"
+                        placeholder="devansh@parva.com"
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                        className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
+                      />
+                    </div>
+
+                    <button
+                      onClick={async () => {
+                        if (!loginName || !loginPhone || !loginEmail) {
+                          showNotification('⚠️ Please complete all fields to sign up!');
+                          return;
+                        }
+                        const newUserObj = { 
+                          name: loginName, 
+                          phone: loginPhone, 
+                          email: loginEmail, 
+                          city: loginCity,
+                          role: 'user'
+                        };
+                        
+                        try {
+                          const db = getDb();
+                          const { doc, setDoc } = await import('firebase/firestore');
+                          const userDocId = `user-${Date.now()}`;
+                          await setDoc(doc(db, 'users', userDocId), newUserObj);
+                          
+                          setCurrentUser(newUserObj);
+                          localStorage.setItem('parva_user', JSON.stringify(newUserObj));
+                          setCurrentCity(loginCity);
+
+                          const newCount = loginsCount + 1;
+                          setLoginsCount(newCount);
+                          localStorage.setItem('parva_logins_count', String(newCount));
+
+                          showNotification(`Namaste ${loginName}! Profile created successfully.`);
+                        } catch (err) {
+                          console.error(err);
+                          showNotification('❌ Error registering user. Please try again.');
+                        }
+                      }}
+                      className="w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-extrabold text-xs py-3.5 rounded-xl transition shadow-md shadow-brand-primary/10 mt-2"
+                    >
+                      Create Account & Unlock App
+                    </button>
+                  </div>
+                )}
+
+                {loginRole === 'vendor' && (
+                  /* Vendor Secure Access ID Entry */
+                  <div className="space-y-4 bg-brand-primary-light/10 p-4.5 rounded-2xl border border-brand-primary/10">
+                    <div className="flex items-center gap-1.5 text-brand-primary">
+                      <Sparkles size={16} />
+                      <span className="text-[10px] font-black uppercase tracking-widest block">VENDOR DASHBOARD LOCK</span>
+                    </div>
+                    
+                    <p className="text-[11px] text-brand-text-secondary leading-relaxed">
+                      Please enter your unique 6-digit PARVA Vendor Access ID set by our administrators. This grants you exclusive access to edit your details and see customer enquiries.
+                    </p>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-brand-primary block mb-1">6-Digit Vendor ID</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 481029"
+                        value={loginVendorId}
+                        onChange={(e) => setLoginVendorId(e.target.value)}
+                        className="w-full bg-white border border-brand-primary/20 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary transition text-center font-mono"
+                      />
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        if (!loginVendorId) {
+                          showNotification('⚠️ Please enter your PARVA Vendor ID.');
+                          return;
+                        }
+                        const matchingVendor = vendors.find(v => v.id.trim().toUpperCase() === loginVendorId.trim().toUpperCase());
+                        if (matchingVendor) {
+                          const vendorUserObj = {
+                            id: matchingVendor.id,
+                            name: matchingVendor.name,
+                            role: 'vendor',
+                            vendorId: matchingVendor.id,
+                            category: matchingVendor.category
+                          };
+                          setCurrentUser(vendorUserObj);
+                          localStorage.setItem('parva_user', JSON.stringify(vendorUserObj));
+                          showNotification(`💼 Welcoming Vendor: ${matchingVendor.name}! Dashboard Loaded.`);
+                        } else {
+                          showNotification('❌ Invalid Vendor ID. Please enter a valid unique ID.');
+                        }
+                      }}
+                      className="w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-extrabold text-xs py-3 rounded-xl transition shadow-md shadow-brand-primary/10"
+                    >
+                      Verify ID & Enter Hub
+                    </button>
+                  </div>
+                )}
+
+                {loginRole === 'admin' && (
+                  /* Secure Admin Console Authentication */
+                  <div className="space-y-4 bg-gray-950 text-white p-4.5 rounded-2xl border border-white/10 shadow-xl">
+                    <div className="flex items-center gap-1.5 text-amber-400">
+                      <Sparkles size={16} />
+                      <span className="text-[10px] font-black uppercase tracking-widest block">ADMIN SECURE ENTRY</span>
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-gray-300 block mb-1">Administrator Username/Email</label>
+                      <input
+                        type="text"
+                        placeholder="devansh@parva.com"
+                        value={loginAdminEmail}
+                        onChange={(e) => setLoginAdminEmail(e.target.value)}
+                        className="w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-amber-400 focus:bg-white/10 text-white transition"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-gray-300 block mb-1">Security Password</label>
+                      <input
+                        type="password"
+                        placeholder="••••••••"
+                        value={loginAdminPassword}
+                        onChange={(e) => setLoginAdminPassword(e.target.value)}
+                        className="w-full bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-amber-400 focus:bg-white/10 text-white transition"
+                      />
+                      <span className="text-[9px] text-gray-400 mt-2 block">💡 Administrator credentials: <b>devansh@parva.com</b> / <b>devansh@9579</b></span>
+                    </div>
+
+                    <button
+                      onClick={async () => {
+                        if (!loginAdminEmail || !loginAdminPassword) {
+                          showNotification('⚠️ Please enter your credentials.');
+                          return;
+                        }
+                        try {
+                          const db = getDb();
+                          const { doc, getDoc, collection, getDocs, query, where, setDoc } = await import('firebase/firestore');
+                          
+                          const enteredEmail = loginAdminEmail.trim().toLowerCase();
+                          const enteredPassword = loginAdminPassword.trim();
+                          
+                          let matched = false;
+                          let adminData: any = null;
+
+                          // 1. Emergency hardcoded fallback check (always works, even offline)
+                          if (enteredEmail === 'devansh@parva.com' && enteredPassword === 'devansh@9579') {
+                            matched = true;
+                            adminData = { username: 'devansh@parva.com', password: 'devansh@9579', isMaster: true };
+                            // Try to auto-seed in background if possible
+                            try {
+                              const masterAdminRef = doc(db, 'admins', 'master_admin');
+                              setDoc(masterAdminRef, adminData).catch(() => {});
+                            } catch (e) {}
+                          }
+
+                          // 2. Direct document check
+                          if (!matched) {
+                            try {
+                              const masterAdminRef = doc(db, 'admins', 'master_admin');
+                              const masterAdminDoc = await getDoc(masterAdminRef);
+                              
+                              if (masterAdminDoc.exists()) {
+                                const data = masterAdminDoc.data();
+                                if (data?.username?.trim().toLowerCase() === enteredEmail && data?.password?.trim() === enteredPassword) {
+                                  matched = true;
+                                  adminData = data;
+                                }
+                              }
+                            } catch (dbErr) {
+                              console.warn("Failed to check master_admin document:", dbErr);
+                            }
+                          }
+
+                          // 3. Fallback to query (For secondary admins in the collection)
+                          if (!matched) {
+                            try {
+                              const q = query(
+                                collection(db, 'admins'),
+                                where('username', '==', enteredEmail),
+                                where('password', '==', enteredPassword)
+                              );
+                              const snap = await getDocs(q);
+                              if (!snap.empty) {
+                                matched = true;
+                                adminData = snap.docs[0].data();
+                              }
+                            } catch (dbErr) {
+                              console.warn("Failed to query admins collection:", dbErr);
+                            }
+                          }
+
+                          if (matched && adminData) {
+                            const adminUserObj = {
+                              name: adminData.isMaster ? 'Master Administrator' : 'System Administrator',
+                              email: adminData.username,
+                              role: adminData.isMaster ? 'master_admin' : 'admin'
+                            };
+                            
+                            setCurrentUser(adminUserObj);
+                            localStorage.setItem('parva_user', JSON.stringify(adminUserObj));
+                            setIsAdmin(true);
+                            setIsMasterAdmin(adminData.isMaster || false);
+                            showNotification('👑 Secure Admin Terminal Unlocked!');
+                          } else {
+                            showNotification('❌ Access Denied. Username/Password not listed in database.');
+                          }
+                        } catch (err) {
+                          console.error(err);
+                          showNotification('❌ Secure verification failed.');
+                        }
+                      }}
+                      className="w-full bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs py-3 rounded-xl transition shadow-md shadow-amber-500/10"
+                    >
+                      Authenticate Terminal
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+        </div>
+      </div>
+    );
+  }
+
+
   return (
     <div className="min-h-screen bg-brand-bg flex flex-col max-w-md mx-auto shadow-2xl relative border-x border-brand-border overflow-hidden pb-24" id="parva-app-container">
+      {currentUser && currentUser.role !== 'admin' && currentUser.role !== 'master_admin' && currentUser.role !== 'vendor' && (!currentUser.phone || !currentUser.name || !currentUser.email) && (
+        <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-md z-[9999] flex items-center justify-center p-5 animate-in fade-in duration-300">
+          <div className="bg-[#FAF9F5] w-full max-w-xs rounded-[32px] p-6 shadow-2xl border border-brand-border flex flex-col space-y-4">
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-2xl bg-brand-primary/10 flex items-center justify-center text-brand-primary mx-auto shadow-inner">
+                <Smartphone size={22} className="animate-bounce text-brand-primary" />
+              </div>
+              <h3 className="font-black text-brand-text text-base tracking-tight">Complete Your Profile 🌸</h3>
+              <p className="text-[10px] text-brand-text-secondary leading-relaxed">
+                Namaste! Please provide your direct contact details. This allows us to instantly match calendars, unlock rates, and share details with vendors you select.
+              </p>
+            </div>
+            
+            <div className="space-y-3">
+              <div>
+                <label className="text-[9px] font-black text-brand-text-secondary uppercase tracking-widest block mb-1">Your Full Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Devansh Sharma"
+                  id="force-profile-name"
+                  defaultValue={currentUser.name || ''}
+                  className="w-full bg-white border border-brand-border rounded-xl px-3 py-2 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] font-black text-brand-text-secondary uppercase tracking-widest block mb-1">WhatsApp Phone Number</label>
+                <input
+                  type="tel"
+                  placeholder="e.g. 9876543210"
+                  id="force-profile-phone"
+                  defaultValue={currentUser.phone || ''}
+                  className="w-full bg-white border border-brand-border rounded-xl px-3 py-2 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[9px] font-black text-brand-text-secondary uppercase tracking-widest block mb-1">Email Address</label>
+                <input
+                  type="email"
+                  placeholder="e.g. devansh@gmail.com"
+                  id="force-profile-email"
+                  defaultValue={currentUser.email || ''}
+                  className="w-full bg-white border border-brand-border rounded-xl px-3 py-2 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
+                />
+              </div>
+            </div>
+
+            <button
+              onClick={async () => {
+                const nameIn = document.getElementById('force-profile-name') as HTMLInputElement;
+                const phoneIn = document.getElementById('force-profile-phone') as HTMLInputElement;
+                const emailIn = document.getElementById('force-profile-email') as HTMLInputElement;
+                
+                if (!nameIn?.value.trim() || !phoneIn?.value.trim() || !emailIn?.value.trim()) {
+                  showNotification('⚠️ All fields are required to continue!');
+                  return;
+                }
+
+                const cleanedPhone = phoneIn.value.replace(/\D/g, '');
+                if (cleanedPhone.length < 10) {
+                  showNotification('⚠️ Please enter a valid 10-digit WhatsApp number.');
+                  return;
+                }
+
+                const updatedUser = {
+                  uid: currentUser?.uid || '',
+                  role: currentUser?.role || 'user',
+                  city: currentUser?.city || 'Mumbai',
+                  vendorId: currentUser?.vendorId || '',
+                  name: nameIn.value.trim(),
+                  phone: cleanedPhone,
+                  email: emailIn.value.trim()
+                };
+
+                try {
+                  const db = getDb();
+                  const { doc, setDoc } = await import('firebase/firestore');
+                  if (currentUser.uid) {
+                    await setDoc(doc(db, 'users', currentUser.uid), updatedUser, { merge: true });
+                  } else {
+                    const tempUid = `user-${Date.now()}`;
+                    await setDoc(doc(db, 'users', tempUid), updatedUser, { merge: true });
+                  }
+                  
+                  setCurrentUser(updatedUser);
+                  localStorage.setItem('parva_user', JSON.stringify(updatedUser));
+                  showNotification('🎉 Welcome to PARVA! Profile verified.');
+                } catch (err) {
+                  console.error(err);
+                  showNotification('❌ Failed to update profile, please try again.');
+                }
+              }}
+              className="w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-black text-xs py-3 rounded-xl transition shadow-md shadow-brand-primary/10 uppercase tracking-widest"
+            >
+              Unlock Ecosystem
+            </button>
+          </div>
+        </div>
+      )}
+
       <Helmet>
-        <title>{selectedExploreCategory === 'all' ? 'Explore Vendors | Parva Events' : `${selectedExploreCategory.charAt(0).toUpperCase() + selectedExploreCategory.slice(1)} Vendors | Parva Events`}</title>
-        <meta name="description" content={`Find and book the best ${selectedExploreCategory === 'all' ? 'event' : selectedExploreCategory} vendors on Parva Events.`} />
+        <title>{!selectedExploreCategory || selectedExploreCategory === 'all' ? 'Explore Vendors | Parva Events' : `${(selectedExploreCategory || '').charAt(0).toUpperCase() + (selectedExploreCategory || '').slice(1)} Vendors | Parva Events`}</title>
+        <meta name="description" content={`Find and book the best ${!selectedExploreCategory || selectedExploreCategory === 'all' ? 'event' : selectedExploreCategory} vendors on Parva Events.`} />
       </Helmet>
       
       {/* 1. TOP APP BAR */}
@@ -1102,11 +2050,11 @@ export default function App() {
         {/* Greetings */}
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-full bg-brand-primary-light flex items-center justify-center text-brand-primary font-bold shadow-inner">
-            {currentUser ? currentUser.name.charAt(0).toUpperCase() : 'G'}
+            {getUserInitials(currentUser)}
           </div>
           <div>
             <h1 className="text-xs text-brand-text-secondary font-medium flex items-center gap-1">
-              <span>Namaste, {currentUser ? currentUser.name.split(' ')[0] : 'Guest Planner'}</span>
+              <span>Namaste, {getFirstName(currentUser)}</span>
               <span>👋</span>
             </h1>
             {/* Location selector trigger */}
@@ -1183,44 +2131,6 @@ export default function App() {
         {/* ==================== TAB: HOME ==================== */}
         {activeTab === 'home' && (
           <div className="space-y-6" id="home-view-container">
-            {/* Hero Auto-Scrolling Promo Carousel (Moved to Top) */}
-            {promosList.length > 0 && (
-              <div className="relative rounded-[24px] overflow-hidden shadow-xl border border-white/40 bg-white h-[200px] mx-[-4px]">
-                <div className="absolute inset-0">
-                  <img
-                    src={promosList[heroIndex]?.image || 'https://images.unsplash.com/photo-1519225495810-7512c696505a?auto=format&fit=crop&q=80&w=600'}
-                    alt={promosList[heroIndex]?.title}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-                </div>
-                  {/* Promo Context */}
-                  <div className="absolute inset-0 p-6 flex flex-col justify-end text-white z-10">
-                    <div className="space-y-1">
-                      <span className="bg-brand-primary text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-widest">{promosList[heroIndex]?.badge || 'Exclusive'}</span>
-                      <h2 className="text-xl font-black leading-tight drop-shadow-md">{promosList[heroIndex]?.title}</h2>
-                      <p className="text-xs text-white/80 font-medium">{promosList[heroIndex]?.subtitle}</p>
-                    </div>
-
-                  {/* Index indicators */}
-                  <div className="flex justify-end items-center mt-4">
-                    <div className="flex gap-1.5">
-                      {promosList.map((_, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => setHeroIndex(idx)}
-                          className={`w-2 h-2 rounded-full transition ${
-                            heroIndex === idx ? 'bg-white w-4' : 'bg-white/45'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* Search area with Voice Search */}
             <div className="space-y-3">
               <div className="relative flex items-center">
@@ -1263,6 +2173,39 @@ export default function App() {
               </div>
             </div>
 
+            {/* Real-time Hero Carousel from Firestore */}
+            {promosList.length > 0 && currentPromo && (
+              <div className="relative rounded-[24px] overflow-hidden shadow-xl h-[200px] bg-brand-primary group cursor-pointer" onClick={() => setActiveTab('explore')}>
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={safeHeroIndex}
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                    transition={{ duration: 0.5 }}
+                    className="absolute inset-0"
+                  >
+                    <img 
+                      src={currentPromo.image} 
+                      className="w-full h-full object-cover"
+                      alt={currentPromo.title}
+                      referrerPolicy="no-referrer"
+                    />
+                  </motion.div>
+                </AnimatePresence>
+                
+                {/* Carousel Indicators */}
+                <div className="absolute bottom-4 left-6 flex gap-1.5 z-10">
+                  {promosList.map((_, idx) => (
+                    <button
+                      key={idx}
+                      onClick={(e) => { e.stopPropagation(); setHeroIndex(idx); }}
+                      className={`h-1.5 rounded-full transition-all duration-300 ${idx === safeHeroIndex ? 'w-6 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/60'}`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Quick Horizontal Scroll Categories */}
             <div>
@@ -1447,25 +2390,6 @@ export default function App() {
                     className="w-full accent-brand-primary h-1.5"
                   />
                 </div>
-
-                <div className="pt-2 border-t border-gray-100/60">
-                  <div className="flex justify-between items-center mb-1.5">
-                    <div className="flex items-center gap-1.5 text-brand-text-secondary">
-                      <DollarSign size={12} />
-                      <p className="text-[9px] font-black uppercase tracking-wider">Max Budget (Base Price)</p>
-                    </div>
-                    <span className="text-xs font-black text-brand-primary">₹{priceRange.toLocaleString('en-IN')}</span>
-                  </div>
-                  <input 
-                    type="range" 
-                    min="1000" 
-                    max="500000" 
-                    step="1000"
-                    value={priceRange}
-                    onChange={(e) => setPriceRange(Number(e.target.value))}
-                    className="w-full accent-brand-primary h-1.5"
-                  />
-                </div>
               </div>
             </div>
 
@@ -1497,22 +2421,7 @@ export default function App() {
                 </button>
               ))}
             </div>
-            {/* Occasion Filter Pills */}
-            <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
-              {['All', 'Wedding', 'Birthday', 'Corporate', 'Festival', 'Housewarming', 'Anniversary', 'Baby Shower'].map((occ) => (
-                <button
-                  key={occ}
-                  onClick={() => setExploreOccasion(occ)}
-                  className={`px-4 py-2 rounded-lg text-[11px] font-bold shrink-0 transition border ${
-                    exploreOccasion === occ
-                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                      : 'bg-white border-brand-border text-brand-text hover:border-amber-200'
-                  }`}
-                >
-                  {occ}
-                </button>
-              ))}
-            </div>
+
 
             {/* Interactive sliders for pricing and Sort option */}
             <div className="bg-white rounded-2xl border border-brand-border p-4 space-y-3.5">
@@ -1579,7 +2488,7 @@ export default function App() {
               ) : (
                 <div className="space-y-4">
                   {filteredVendors.map((vendor) => {
-                    const isAvailable = isVendorAvailable(vendor.id, planningStartDate, planningEndDate);
+                    const isAvailable = isVendorAvailable(vendor.id, planningStartDate, planningEndDate, vendors);
 
                     return (
                       <VendorCard
@@ -1650,8 +2559,8 @@ export default function App() {
                   </h5>
                   {currentUser ? (
                     <div className="bg-emerald-50/50 border border-emerald-100 rounded-xl p-3 text-xs text-emerald-800">
-                      <p className="font-extrabold">✓ Logged in as: {currentUser.name}</p>
-                      <p className="text-[10px] text-emerald-700/80 mt-0.5">Phone: {currentUser.phone} | Email: {currentUser.email}</p>
+                      <p className="font-extrabold">✓ Logged in as: {getUserName(currentUser)}</p>
+                      <p className="text-[10px] text-emerald-700/80 mt-0.5">Phone: {currentUser.phone || 'N/A'} | Email: {currentUser.email || 'N/A'}</p>
                     </div>
                   ) : (
                     <div className="bg-amber-50/50 border border-amber-100 rounded-xl p-3 space-y-2">
@@ -1957,21 +2866,32 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="flex gap-2">
+                        <div className="flex gap-1.5">
                           <button
                             onClick={() => handleSelectThread(b.vendor.id)}
-                            className="border border-brand-border hover:border-brand-primary text-brand-text font-semibold py-1.5 px-3 rounded-lg hover:bg-gray-50 transition"
+                            className="border border-brand-border hover:border-brand-primary text-brand-text font-semibold py-1.5 px-2.5 rounded-lg hover:bg-gray-50 transition text-xs"
                             id={`contact-vendor-booking-${b.id}`}
                           >
                             Chat
                           </button>
                           <button
-                            onClick={() => showNotification(`Receipt generated for booking ID ${b.bookingIdString}`)}
-                            className="bg-brand-primary hover:bg-brand-primary-dark text-white font-semibold py-1.5 px-3 rounded-lg transition text-xs flex items-center gap-1"
+                            onClick={() => {
+                              setSharingBooking(b);
+                              setIsShareOpen(true);
+                            }}
+                            className="bg-emerald-55 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 font-semibold py-1.5 px-2.5 rounded-lg transition text-xs flex items-center gap-1"
+                            id={`share-booking-btn-${b.id}`}
+                          >
+                            <Share2 size={11} />
+                            <span>Share</span>
+                          </button>
+                          <button
+                            onClick={() => handleDownloadReceiptPDF(b)}
+                            className="bg-brand-primary hover:bg-brand-primary-dark text-white font-semibold py-1.5 px-2.5 rounded-lg transition text-xs flex items-center gap-1.5"
                             id={`view-receipt-booking-${b.id}`}
                           >
-                            <span>Receipt</span>
-                            <ExternalLink size={10} />
+                            <Download size={11} />
+                            <span>Download Receipt</span>
                           </button>
                         </div>
                       </div>
@@ -2181,220 +3101,459 @@ export default function App() {
         {activeTab === 'profile' && (
           <div className="space-y-6" id="profile-view-container">
             
-            {!currentUser ? (
-              /* GATED ACCESS: Dynamic Registration & Admin Entry Form */
-              <div className="bg-white rounded-[28px] border border-brand-border p-6 shadow-sm space-y-5 animate-in fade-in duration-300">
-                <div className="text-center space-y-1.5">
-                  <div className="w-14 h-14 rounded-2xl bg-brand-primary-light flex items-center justify-center text-brand-primary mx-auto shadow-inner">
-                    <Sparkles size={26} className="animate-pulse" />
-                  </div>
-                  <h3 className="font-extrabold text-brand-text text-base">Access your PARVA Profile</h3>
-                  <p className="text-xs text-brand-text-secondary">Sign up to unlock contact links, track bookings & manage plans</p>
-                </div>
-
-                <div className="space-y-4">
-                  {!loginIsAdminChecked ? (
-                    /* User Sign Up Form */
-                    <div className="space-y-3.5">
-                      {/* Google Sign-In Button */}
-                      <button
-                        onClick={async () => {
-                          try {
-                            const provider = new GoogleAuthProvider();
-                            const result = await signInWithPopup(getAuthInstance(), provider);
-                            const user = result.user;
-                            
-                            const newUser = {
-                              name: user.displayName || 'User',
-                              email: user.email || '',
-                              phone: '',
-                              city: ''
-                            };
-                            setCurrentUser(newUser);
-                            localStorage.setItem('parva_user', JSON.stringify(newUser));
-                            showNotification('🎉 Google Sign-In Successful! Welcome to PARVA.');
-                          } catch (error) {
-                            console.error('Error signing in:', error);
-                            showNotification('Error signing in. Please try again.');
-                          }
-                        }}
-                        className="w-full flex items-center justify-center gap-2.5 bg-white hover:bg-gray-50 border border-brand-border rounded-xl py-3 px-4 text-xs font-bold text-brand-text shadow-sm transition active:scale-[0.99]"
-                        id="google-sign-in-btn"
-                        type="button"
-                      >
-                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                          <path
-                            fill="#4285F4"
-                            d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                          />
-                          <path
-                            fill="#EA4335"
-                            d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                          />
-                        </svg>
-                        <span>Sign in with Google</span>
-                      </button>
-
-                      <div className="flex items-center gap-3 my-1">
-                        <div className="h-px bg-gray-100 flex-1" />
-                        <span className="text-[8px] font-bold text-brand-text-secondary uppercase tracking-widest">or register manually</span>
-                        <div className="h-px bg-gray-100 flex-1" />
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">Full Name</label>
-                        <input
-                          type="text"
-                          placeholder="Devansh Sharma"
-                          value={loginName}
-                          onChange={(e) => setLoginName(e.target.value)}
-                          className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">WhatsApp Phone</label>
-                          <input
-                            type="tel"
-                            placeholder="9999912345"
-                            value={loginPhone}
-                            onChange={(e) => setLoginPhone(e.target.value)}
-                            className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">Target City</label>
-                          <select
-                            value={loginCity}
-                            onChange={(e) => setLoginCity(e.target.value)}
-                            className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
-                          >
-                            {['Mumbai', 'Delhi NCR', 'Bangalore', 'Pune'].map(c => (
-                              <option key={c} value={c}>{c}</option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-bold text-brand-text-secondary uppercase tracking-wider block mb-1">Email Address</label>
-                        <input
-                          type="email"
-                          placeholder="devansh@parva.com"
-                          value={loginEmail}
-                          onChange={(e) => setLoginEmail(e.target.value)}
-                          className="w-full bg-[#FCFBF8] border border-brand-border rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary focus:bg-white transition"
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    /* Admin Master Gateway Login */
-                    <div className="space-y-3.5 bg-brand-primary-light/10 p-4 rounded-2xl border border-brand-primary/10">
-                      <span className="text-[9px] font-black text-brand-primary uppercase tracking-widest block">ADMIN SECURE ACCESS</span>
-                      <div>
-                        <label className="text-[10px] font-bold text-brand-primary block mb-1">Admin Email Address</label>
-                        <input
-                          type="email"
-                          placeholder="admin@parva.com"
-                          value={loginAdminEmail}
-                          onChange={(e) => setLoginAdminEmail(e.target.value)}
-                          className="w-full bg-white border border-brand-primary/20 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary transition"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-bold text-brand-primary block mb-1">Security Password</label>
-                        <input
-                          type="password"
-                          placeholder="••••••••"
-                          value={loginAdminPassword}
-                          onChange={(e) => setLoginAdminPassword(e.target.value)}
-                          className="w-full bg-white border border-brand-primary/20 rounded-xl px-3.5 py-2.5 text-xs font-semibold outline-none focus:border-brand-primary transition"
-                        />
-                        <span className="text-[9px] text-brand-text-secondary mt-1 block">💡 Default developer credentials: <b>admin@parva.com</b> / <b>admin123</b></span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Switch trigger */}
-                  <div className="flex items-center gap-2 py-1">
-                    <input
-                      type="checkbox"
-                      id="isAdminChecked"
-                      checked={loginIsAdminChecked}
-                      onChange={(e) => setLoginIsAdminChecked(e.target.checked)}
-                      className="accent-brand-primary"
-                    />
-                    <label htmlFor="isAdminChecked" className="text-[11px] font-semibold text-brand-text cursor-pointer select-none">
-                      Launch Administrator Management Terminal
-                    </label>
-                  </div>
-
-                  {/* Action login button */}
-                  <button
-                    onClick={() => {
-                      if (loginIsAdminChecked) {
-                        if (loginAdminEmail === 'admin@parva.com' && loginAdminPassword === 'admin123') {
-                          setIsAdmin(true);
-                          const mockAdmin = { name: 'Admin Master', email: 'admin@parva.com', phone: '9999999999', city: 'Mumbai' };
-                          setCurrentUser(mockAdmin);
-                          localStorage.setItem('parva_user', JSON.stringify(mockAdmin));
-                          
-                          const newCount = loginsCount + 1;
-                          setLoginsCount(newCount);
-                          localStorage.setItem('parva_logins_count', String(newCount));
-
-                          showNotification('👑 Admin Terminal unlocked successfully!');
-                        } else {
-                          showNotification('❌ Invalid administrator credentials. Try admin@parva.com / admin123');
-                        }
-                      } else {
-                        if (!loginName || !loginPhone || !loginEmail) {
-                          showNotification('⚠️ Please complete all fields to sign up!');
-                          return;
-                        }
-                        const u = { name: loginName, phone: loginPhone, email: loginEmail, city: loginCity };
-                        setCurrentUser(u);
-                        localStorage.setItem('parva_user', JSON.stringify(u));
-                        setCurrentCity(loginCity);
-
-                        const newCount = loginsCount + 1;
-                        setLoginsCount(newCount);
-                        localStorage.setItem('parva_logins_count', String(newCount));
-
-                        showNotification(`Namaste ${loginName}! Profile created successfully.`);
-                      }
-                    }}
-                    className="w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-extrabold text-xs py-3 rounded-xl transition shadow-md shadow-brand-primary/10"
-                  >
-                    {loginIsAdminChecked ? 'Authenticate & Open Console' : 'Create Account & Unlock App'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              /* ACCOUNT LOGGED IN VIEW */
+              {/* ACCOUNT LOGGED IN VIEW */}
               <div className="space-y-6">
                 
-                {/* User Header Info Card */}
-                <div className="bg-white rounded-[24px] border border-brand-border p-5 text-center shadow-sm relative overflow-hidden">
-                  <div className="absolute top-0 inset-x-0 h-16 bg-gradient-to-r from-brand-primary-light to-brand-accent/20" />
-                  
-                  <div className="relative pt-6 flex flex-col items-center">
-                    <div className="w-18 h-18 rounded-full border-4 border-white bg-brand-primary text-white text-2xl font-extrabold flex items-center justify-center shadow-md mb-2.5">
-                      {currentUser.name.charAt(0).toUpperCase()}
+                {currentUser?.role === 'vendor' ? (
+                  /* 💼 Bespoke Vendor Control Dashboard */
+                  <div className="space-y-6" id="vendor-portal-container">
+                    {/* Vendor Header info card */}
+                    <div className="bg-white rounded-[24px] border border-brand-border p-5 text-center shadow-sm relative overflow-hidden">
+                      <div className="absolute top-0 inset-x-0 h-16 bg-gradient-to-r from-indigo-500/10 to-brand-primary/20" />
+                      
+                      <div className="relative pt-6 flex flex-col items-center">
+                        <div className="w-18 h-18 rounded-full border-4 border-white bg-brand-primary text-white text-2xl font-extrabold flex items-center justify-center shadow-md mb-2.5">
+                          {getUserInitials(currentUser)}
+                        </div>
+                        <h3 className="font-bold text-brand-text text-base">{currentUser.name}</h3>
+                        <p className="text-xs text-brand-primary font-black mt-0.5">
+                          PARVA PARTNER PORTAL 💼
+                        </p>
+                        <span className="text-[10px] bg-slate-900 text-amber-400 font-extrabold tracking-widest px-2.5 py-0.5 rounded-full mt-2">
+                          ID: {currentUser.vendorId}
+                        </span>
+                      </div>
+
+                      <button
+                        onClick={() => {
+                          setCurrentUser(null);
+                          localStorage.removeItem('parva_user');
+                          showNotification('Vendor logged out safely.');
+                        }}
+                        className="mt-5 text-xs font-bold text-brand-danger hover:underline"
+                      >
+                        🚪 Log Out Vendor Hub
+                      </button>
                     </div>
-                    <h3 className="font-bold text-brand-text text-base">{currentUser.name}</h3>
-                    <p className="text-xs text-brand-text-secondary">
-                      {isAdmin ? 'System Administrator 👑' : `Premium Member • ${currentUser.city}`}
-                    </p>
-                    <span className="text-[10px] text-brand-text-secondary mt-1">{currentUser.email} • {currentUser.phone}</span>
+
+                    {/* Vendor Sub-Tab selection */}
+                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-gray-50 rounded-xl border border-brand-border">
+                      <button
+                        onClick={() => setVendorSubTab('catalogue')}
+                        className={`py-2 rounded-lg text-xs font-black transition ${
+                          vendorSubTab === 'catalogue'
+                            ? 'bg-brand-primary text-white shadow-sm'
+                            : 'text-brand-text-secondary hover:text-brand-text'
+                        }`}
+                      >
+                        Catalogue & Portfolio
+                      </button>
+                      <button
+                        onClick={() => setVendorSubTab('dates_leads')}
+                        className={`py-2 rounded-lg text-xs font-black transition ${
+                          vendorSubTab === 'dates_leads'
+                            ? 'bg-brand-primary text-white shadow-sm'
+                            : 'text-brand-text-secondary hover:text-brand-text'
+                        }`}
+                      >
+                        Enquiries & Calendar
+                      </button>
+                    </div>
+
+                    {/* SUB-TAB 1: CATALOGUE & PORTFOLIO */}
+                    {vendorSubTab === 'catalogue' && (
+                      <div className="bg-white rounded-[24px] border border-brand-border p-5 space-y-4 animate-in fade-in duration-200 text-xs">
+                        <h4 className="font-black text-brand-primary uppercase tracking-wider text-[10px]">Edit Business Profile</h4>
+                        
+                        <div className="space-y-3">
+                          <div>
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Business Display Name</label>
+                            <input
+                              type="text"
+                              value={vendorEditName}
+                              onChange={(e) => setVendorEditName(e.target.value)}
+                              className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 outline-none font-semibold focus:bg-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Brand Tagline / Specialty</label>
+                            <input
+                              type="text"
+                              value={vendorEditTagline}
+                              onChange={(e) => setVendorEditTagline(e.target.value)}
+                              className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 outline-none font-semibold focus:bg-white"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Business Biography / Experience</label>
+                            <textarea
+                              rows={3}
+                              value={vendorEditDesc}
+                              onChange={(e) => setVendorEditDesc(e.target.value)}
+                              className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 outline-none font-medium focus:bg-white"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Phone Number</label>
+                              <input
+                               type="text"
+                                value={vendorEditPhone}
+                                onChange={(e) => setVendorEditPhone(e.target.value)}
+                                className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1.5 outline-none font-semibold focus:bg-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[9px] font-bold text-brand-text-secondary uppercase">WhatsApp No.</label>
+                              <input
+                                type="text"
+                                value={vendorEditWhatsapp}
+                                onChange={(e) => setVendorEditWhatsapp(e.target.value)}
+                                className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1.5 outline-none font-semibold focus:bg-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Instagram Link</label>
+                              <input
+                                type="text"
+                                value={vendorEditInsta}
+                                onChange={(e) => setVendorEditInsta(e.target.value)}
+                                className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1.5 outline-none font-semibold focus:bg-white"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3 mt-3">
+                            <div>
+                              <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Founder Name</label>
+                              <input
+                                type="text"
+                                value={vendorEditFounder}
+                                onChange={(e) => setVendorEditFounder(e.target.value)}
+                                className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1.5 outline-none font-semibold focus:bg-white"
+                                placeholder="e.g. Aditya Deshmukh"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Experience</label>
+                              <input
+                                type="text"
+                                value={vendorEditExperience}
+                                onChange={(e) => setVendorEditExperience(e.target.value)}
+                                className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1.5 outline-none font-semibold focus:bg-white"
+                                placeholder="e.g. 10 Years"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="mt-3">
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase block mb-1">Founder Profile Image URL</label>
+                            <div className="flex gap-2 items-center">
+                              <input
+                                type="text"
+                                value={vendorEditFounderImage}
+                                onChange={(e) => setVendorEditFounderImage(e.target.value)}
+                                className="flex-1 bg-gray-50 border border-brand-border rounded-lg px-2 py-1.5 outline-none font-semibold focus:bg-white text-xs text-brand-text"
+                                placeholder="https://images.unsplash.com/..."
+                              />
+                              {vendorEditFounderImage && (
+                                <img 
+                                  src={vendorEditFounderImage} 
+                                  className="w-8 h-8 rounded-full object-cover border border-brand-border shrink-0" 
+                                  alt="Founder Profile Preview"
+                                  onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&auto=format&fit=crop&q=80'; }}
+                                />
+                              )}
+                            </div>
+                          </div>
+                          
+                          <div className="mt-3">
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Reels & Videos (Comma separated URLs)</label>
+                            <input
+                              type="text"
+                              value={vendorEditVideos}
+                              onChange={(e) => setVendorEditVideos(e.target.value)}
+                              className="w-full bg-gray-50 border border-brand-border rounded-lg px-2 py-1.5 outline-none font-semibold focus:bg-white"
+                              placeholder="https://youtube.com/..., https://instagram.com/reels/..."
+                            />
+                          </div>
+
+                          <div>
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase mb-2 block">Service Occasions / Events Handled</label>
+                            <div className="flex flex-wrap gap-2">
+                              {['Wedding', 'Engagement', 'Birthday', 'Corporate', 'Anniversary', 'Baby Shower', 'Pre-Wedding', 'Other'].map(occ => {
+                                const isSelected = vendorEditOccasions.includes(occ);
+                                return (
+                                  <button
+                                    key={occ}
+                                    onClick={() => {
+                                      setVendorEditOccasions(prev => 
+                                        isSelected ? prev.filter(o => o !== occ) : [...prev, occ]
+                                      );
+                                    }}
+                                    className={`px-3 py-1.5 rounded-full text-[10px] font-bold border transition ${isSelected ? 'bg-brand-primary text-white border-brand-primary shadow-sm' : 'bg-gray-50 text-brand-text-secondary border-brand-border hover:bg-gray-100'}`}
+                                  >
+                                    {occ}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <button
+                            onClick={async () => {
+                              try {
+                                const db = getDb();
+                                const currentVendorDoc = vendors.find(item => item.id === currentUser.vendorId);
+                                if (currentVendorDoc) {
+                                  const updatedVendor = {
+                                    ...currentVendorDoc,
+                                    name: vendorEditName,
+                                    tagline: vendorEditTagline,
+                                    description: vendorEditDesc,
+                                    phone: vendorEditPhone,
+                                    whatsapp: vendorEditWhatsapp,
+                                    instagram: vendorEditInsta,
+                                    occasion: vendorEditOccasions,
+                                    videos: vendorEditVideos ? vendorEditVideos.split(',').map(vid => vid.trim()).filter(Boolean) : [],
+                                    founderName: vendorEditFounder,
+                                    experience: vendorEditExperience,
+                                    founderImage: vendorEditFounderImage
+                                  };
+                                  await setDoc(doc(db, 'vendors', currentUser.vendorId), updatedVendor);
+                                  showNotification('✨ Business details successfully synced to Firestore!');
+                                }
+                              } catch (err) {
+                                console.error(err);
+                                showNotification('❌ Error syncing details.');
+                              }
+                            }}
+                            className="w-full bg-brand-primary text-white font-bold py-2.5 rounded-xl text-xs hover:bg-brand-primary-dark transition"
+                          >
+                            Sync Business Profile
+                          </button>
+                        </div>
+
+                        {/* Portfolio Image Manager */}
+                        <div className="border-t border-gray-100 pt-4 space-y-3">
+                          <h4 className="font-black text-brand-primary uppercase tracking-wider text-[10px]">Portfolio Showcase</h4>
+                          
+                          {/* List existing images */}
+                          <div className="grid grid-cols-3 gap-2">
+                            {(vendors.find(v => v.id === currentUser.vendorId)?.images || []).map((imgUrl, i) => (
+                              <div key={i} className="relative aspect-video rounded-lg overflow-hidden border border-brand-border bg-gray-50">
+                                <img src={imgUrl} className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1519225495810-7512c696505a?auto=format&fit=crop&q=80&w=600'; }} />
+                                <button
+                                  onClick={async () => {
+                                    try {
+                                      const v = vendors.find(item => item.id === currentUser.vendorId);
+                                      if (v) {
+                                        const updatedImgs = v.images.filter((_, idx) => idx !== i);
+                                        const db = getDb();
+                                        await setDoc(doc(db, 'vendors', currentUser.vendorId), {
+                                          ...v,
+                                          images: updatedImgs
+                                        });
+                                        showNotification('🗑️ Portfolio image deleted.');
+                                      }
+                                    } catch (err) {
+                                      console.error(err);
+                                    }
+                                  }}
+                                  className="absolute top-1 right-1 bg-red-600 text-white p-1 rounded-full hover:bg-red-700 transition"
+                                  title="Delete Image"
+                                >
+                                  <Trash2 size={10} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+
+                          {/* Add image form */}
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              placeholder="Paste new portfolio image URL link"
+                              value={vendorNewImage}
+                              onChange={(e) => setVendorNewImage(e.target.value)}
+                              className="flex-1 bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 outline-none font-semibold focus:bg-white text-xs"
+                            />
+                            <button
+                              onClick={async () => {
+                                if (!vendorNewImage) return;
+                                try {
+                                  const v = vendors.find(item => item.id === currentUser.vendorId);
+                                  if (v) {
+                                    const updatedImgs = [...(v.images || []), vendorNewImage];
+                                    const db = getDb();
+                                    await setDoc(doc(db, 'vendors', currentUser.vendorId), {
+                                      ...v,
+                                      images: updatedImgs
+                                    });
+                                    setVendorNewImage('');
+                                    showNotification('📸 Portfolio image added successfully!');
+                                  }
+                                } catch (err) {
+                                  console.error(err);
+                                }
+                              }}
+                              className="bg-brand-primary text-white font-bold px-4 py-1.5 rounded-lg hover:bg-brand-primary-dark transition text-xs shrink-0"
+                            >
+                              Add Image
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUB-TAB 2: AVAILABILITY & LEADS */}
+                    {vendorSubTab === 'dates_leads' && (
+                      <div className="space-y-4 text-xs">
+                        {/* Interactive Visual Monthly Calendar View */}
+                        <VendorDashboardCalendar
+                          vendorId={currentUser.vendorId}
+                          busyDates={vendors.find(v => v.id === currentUser.vendorId)?.busyDates || []}
+                          bookings={bookings}
+                          onToggleDate={async (dateStr) => {
+                            try {
+                              const v = vendors.find(item => item.id === currentUser.vendorId);
+                              if (v) {
+                                const busyDates = v.busyDates || [];
+                                let updated;
+                                if (busyDates.includes(dateStr)) {
+                                  updated = busyDates.filter(d => d !== dateStr);
+                                  showNotification(`🔓 Date ${dateStr} is now marked as Available!`);
+                                } else {
+                                  updated = [...busyDates, dateStr];
+                                  showNotification(`🔒 Date ${dateStr} is now Blocked!`);
+                                }
+                                const db = getDb();
+                                await setDoc(doc(db, 'vendors', currentUser.vendorId), {
+                                  ...v,
+                                  busyDates: updated
+                                });
+                              }
+                            } catch (err) {
+                              console.error(err);
+                            }
+                          }}
+                          showNotification={showNotification}
+                        />
+
+                        {/* Interested Leads/Enquiries List */}
+                        <div className="bg-white rounded-[24px] border border-brand-border p-5 space-y-3.5 animate-in fade-in duration-200">
+                          <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+                            <h4 className="font-black text-brand-success uppercase tracking-wider text-[10px]">Interested Users ({leadsList.filter(l => l.vendorId === currentUser.vendorId).length})</h4>
+                            <span className="bg-brand-success/10 text-brand-success text-[9px] font-black px-2.5 py-0.5 rounded-full uppercase">Customer Leads</span>
+                          </div>
+
+                          {leadsList.filter(l => l.vendorId === currentUser.vendorId).length > 0 && (
+                            <div className="flex gap-2 pb-1.5">
+                              <button
+                                onClick={() => {
+                                  const myLeads = leadsList.filter(l => l.vendorId === currentUser.vendorId);
+                                  const headers = ['Name', 'Phone', 'Email', 'City', 'Budget', 'Timestamp'];
+                                  const rows = myLeads.map(l => [
+                                    l.name || '',
+                                    l.phone || '',
+                                    l.email || '',
+                                    l.city || '',
+                                    `₹${l.budget || 0}`,
+                                    l.timestamp || ''
+                                  ]);
+                                  const csvContent = "data:text/csv;charset=utf-8," 
+                                    + [headers.join(','), ...rows.map(e => e.map(val => `"${val}"`).join(","))].join("\n");
+                                  
+                                  const encodedUri = encodeURI(csvContent);
+                                  const link = document.createElement("a");
+                                  link.setAttribute("href", encodedUri);
+                                  link.setAttribute("download", `customer_leads_${currentUser.name.replace(/\s+/g, '_')}_${Date.now()}.csv`);
+                                  document.body.appendChild(link);
+                                  link.click();
+                                  document.body.removeChild(link);
+                                  showNotification('📥 CSV leads exported successfully!');
+                                }}
+                                className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-100 py-2 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 transition active:scale-95 uppercase"
+                              >
+                                <Download size={12} />
+                                <span>Download CSV</span>
+                              </button>
+                              <button
+                                onClick={() => {
+                                  const myLeads = leadsList.filter(l => l.vendorId === currentUser.vendorId);
+                                  const textLines = myLeads.map((l, idx) => 
+                                    `${idx + 1}. NAME: ${l.name}\n   PHONE: ${l.phone}\n   EMAIL: ${l.email}\n   CITY: ${l.city}\n   BUDGET: ₹${l.budget}\n   DATE: ${l.timestamp}\n-------------------------`
+                                  ).join('\n');
+                                  
+                                  const blob = new Blob([textLines], { type: 'text/plain;charset=utf-8' });
+                                  const link = document.createElement("a");
+                                  link.href = URL.createObjectURL(blob);
+                                  link.setAttribute("download", `customer_leads_${currentUser.name.replace(/\s+/g, '_')}_${Date.now()}.txt`);
+                                  document.body.appendChild(link);
+                                  link.click();
+                                  document.body.removeChild(link);
+                                  showNotification('📄 Text file leads exported successfully!');
+                                }}
+                                className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 py-2 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 transition active:scale-95 uppercase"
+                              >
+                                <FileText size={12} />
+                                <span>Download Text</span>
+                              </button>
+                            </div>
+                          )}
+
+                          {leadsList.filter(l => l.vendorId === currentUser.vendorId).length === 0 ? (
+                            <div className="text-center py-5 space-y-1.5">
+                              <p className="text-[11px] text-brand-text-secondary font-black">No dynamic enquiries received yet.</p>
+                              <p className="text-[10px] text-gray-400 leading-relaxed">Interested users clicking "Check Availability" on your page will automatically populate here in real-time!</p>
+                            </div>
+                          ) : (
+                            <div className="space-y-3">
+                              {leadsList.filter(l => l.vendorId === currentUser.vendorId).map((lead, i) => (
+                                <div key={i} className="bg-gray-50 rounded-xl p-3 border border-brand-border relative space-y-1">
+                                  <span className="absolute top-2 right-2 text-[9px] text-brand-text-secondary font-medium">{lead.timestamp || 'Just now'}</span>
+                                  <h5 className="font-extrabold text-brand-text text-xs">{lead.name}</h5>
+                                  <p className="text-[10px] text-brand-text-secondary leading-relaxed">Email: <b>{lead.email}</b></p>
+                                  <p className="text-[10px] text-brand-text-secondary leading-relaxed">City: <b>{lead.city}</b> • Budget: <b>₹{Number(lead.budget).toLocaleString('en-IN')}</b></p>
+                                  
+                                  <div className="pt-2">
+                                    <a
+                                      href={`https://wa.me/91${lead.phone}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-[10px] bg-emerald-500 hover:bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-lg transition"
+                                    >
+                                      💬 Chat on WhatsApp
+                                    </a>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
+                ) : (
+                  /* 👤 Standard Premium User Profile View */
+                  <div className="space-y-6">
+                    {/* User Header Info Card */}
+                    <div className="bg-white rounded-[24px] border border-brand-border p-5 text-center shadow-sm relative overflow-hidden">
+                      <div className="absolute top-0 inset-x-0 h-16 bg-gradient-to-r from-brand-primary-light to-brand-accent/20" />
+                      
+                      <div className="relative pt-6 flex flex-col items-center">
+                        <div className="w-18 h-18 rounded-full border-4 border-white bg-brand-primary text-white text-2xl font-extrabold flex items-center justify-center shadow-md mb-2.5">
+                          {getUserInitials(currentUser)}
+                        </div>
+                        <h3 className="font-bold text-brand-text text-base">{getUserName(currentUser)}</h3>
+                        <p className="text-xs text-brand-text-secondary">
+                          {isAdmin ? 'System Administrator 👑' : `Premium Member • ${currentUser.city || 'N/A'}`}
+                        </p>
+                        <span className="text-[10px] text-brand-text-secondary mt-1">{currentUser.email || 'N/A'} • {currentUser.phone || 'N/A'}</span>
+                      </div>
 
                   {/* Personal metrics showcase */}
                   <div className="grid grid-cols-3 gap-2 mt-5 pt-4 border-t border-gray-100">
@@ -2425,66 +3584,7 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* 👑 PREMIUM PRICING SECTION */}
-                <div className="bg-gradient-to-br from-gray-900 via-brand-text to-slate-900 text-white rounded-[24px] p-5 shadow-xl relative overflow-hidden border border-amber-500/30">
-                  {/* Decorative golden glows */}
-                  <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl" />
-                  <div className="absolute -bottom-6 -left-6 w-24 h-24 bg-brand-primary/15 rounded-full blur-xl" />
 
-                  <div className="relative">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-900 font-black text-[9px] uppercase px-2.5 py-1 rounded-full tracking-wider shadow-md shadow-amber-500/20">
-                        <Sparkles size={10} />
-                        <span>PARVA Elite Premium</span>
-                      </div>
-                      {isPremiumUser && (
-                        <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest flex items-center gap-1">
-                          <CheckCircle2 size={12} className="text-amber-400" />
-                          <span>Active Member</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <h4 className="font-extrabold text-base mt-3">24/7 Personal Event Concierge</h4>
-                    <p className="text-[11px] text-gray-300 leading-relaxed mt-1">
-                      Unlock elite privileges, instant automated site inspection trips, zero-cancellation safety assurance, and direct negotiations with top-tier verified vendors.
-                    </p>
-
-                    <div className="grid grid-cols-2 gap-3 mt-4">
-                      <div className="bg-white/5 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span className="text-[8px] text-gray-400 uppercase font-black block">Best Value</span>
-                        <span className="font-black text-amber-400 text-sm block mt-0.5">₹4,999<span className="text-[10px] font-normal text-gray-300">/yr</span></span>
-                      </div>
-                      <div className="bg-white/5 border border-white/10 rounded-xl p-2.5 text-center">
-                        <span className="text-[8px] text-gray-400 uppercase font-black block">Direct Benefit</span>
-                        <span className="font-black text-emerald-400 text-sm block mt-0.5">Save ₹35K+</span>
-                      </div>
-                    </div>
-
-                    {!isPremiumUser ? (
-                      <button
-                        onClick={() => {
-                          setRazorpayAmount(4999);
-                          setRazorpayStatus('idle');
-                          setIsRazorpayOpen(true);
-                        }}
-                        className="w-full mt-4 bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-600 hover:to-yellow-500 text-slate-950 font-black text-xs py-3 rounded-xl transition duration-300 shadow-lg shadow-amber-500/10 flex items-center justify-center gap-1.5"
-                        id="upgrade-to-premium-btn"
-                      >
-                        <span>Upgrade Now for ₹4,999</span>
-                        <ArrowRight size={14} />
-                      </button>
-                    ) : (
-                      <div className="mt-4 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl flex items-center gap-2.5">
-                        <CheckCircle2 className="text-emerald-400 shrink-0" size={16} />
-                        <div>
-                          <p className="text-[10px] font-extrabold text-emerald-300 uppercase tracking-wider">Premium Active</p>
-                          <p className="text-[9px] text-gray-300">You have unlimited bookings and direct phone concierge support unlocked!</p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
 
                 {/* ==================== SYSTEM ADMIN CONSOLE CONTAINER ==================== */}
                 {isAdmin && (
@@ -2575,28 +3675,33 @@ export default function App() {
                               className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none"
                             />
                             <button
-                              onClick={() => {
+                              onClick={async () => {
                                 if (!adminPromoTitle) {
                                   showNotification('Please enter promotional offer title');
                                   return;
                                 }
                                 const newPromo = {
-                                  id: `promo-${Date.now()}`,
                                   title: adminPromoTitle,
                                   subtitle: `Claim immediate ${adminPromoDiscount} on elite booking bookings`,
                                   badge: adminPromoBadge,
                                   tag: adminPromoTag,
                                   image: adminPromoImage || 'https://images.unsplash.com/photo-1519225495810-7512c696505a?auto=format&fit=crop&q=80&w=600',
-                                  gradient: 'from-pink-900/90 via-purple-900/80 to-transparent'
+                                  gradient: 'from-pink-900/90 via-purple-900/80 to-transparent',
+                                  createdAt: new Date().toISOString()
                                 };
-                                const updated = [...promosList, newPromo];
-                                setPromosList(updated);
-                                localStorage.setItem('parva_promos_list', JSON.stringify(updated));
-                                showNotification('🎉 New marketing promo banner added!');
                                 
-                                // Reset fields
-                                setAdminPromoTitle('');
-                                setAdminPromoImage('');
+                                try {
+                                  const { addDoc, collection } = await import('firebase/firestore');
+                                  await addDoc(collection(getDb(), 'promos'), newPromo);
+                                  showNotification('🎉 New marketing promo banner added to LIVE ecosystem!');
+                                  
+                                  // Reset fields
+                                  setAdminPromoTitle('');
+                                  setAdminPromoImage('');
+                                } catch (error) {
+                                  console.error("Error adding promo:", error);
+                                  showNotification('Error updating live banners');
+                                }
                               }}
                               className="w-full bg-brand-primary hover:bg-brand-primary-dark text-white font-extrabold py-2 rounded-lg text-[10px] transition"
                             >
@@ -2607,17 +3712,50 @@ export default function App() {
                           {/* List of current promos to delete */}
                           <div className="space-y-1.5 pt-2 border-t border-dashed border-gray-100">
                             <span className="text-[9px] font-bold text-brand-text-secondary block">Active Promo Banners ({promosList.length})</span>
+                            <div className="flex gap-2 mb-2">
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    const { addDoc, collection, getDocs, deleteDoc, doc } = await import('firebase/firestore');
+                                    // Clear existing
+                                    const snapshot = await getDocs(collection(getDb(), 'promos'));
+                                    for (const d of snapshot.docs) {
+                                      await deleteDoc(doc(getDb(), 'promos', d.id));
+                                    }
+                                    // Seed new
+                                    for (const promo of HERO_PROMOS) {
+                                      const { id, ...promoData } = promo as any;
+                                      await addDoc(collection(getDb(), 'promos'), {
+                                        ...promoData,
+                                        createdAt: new Date().toISOString()
+                                      });
+                                    }
+                                    showNotification('🚀 Live Banners synced with Static Data!');
+                                  } catch (error) {
+                                    console.error("Seed error:", error);
+                                    showNotification('Sync failed');
+                                  }
+                                }}
+                                className="text-[8px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded-md font-black uppercase tracking-wider hover:bg-indigo-100 transition"
+                              >
+                                Sync with Static Data
+                              </button>
+                            </div>
                             <div className="space-y-1 max-h-[120px] overflow-y-auto">
                               {promosList.map((p, idx) => (
                                 <div key={p.id || idx} className="flex justify-between items-center bg-gray-50 p-2 rounded-lg text-[10px]">
                                   <img src={p.image} alt={p.title} className="w-10 h-10 object-cover rounded" />
                                   <span className="font-bold truncate max-w-[150px]">{p.title}</span>
                                   <button
-                                    onClick={() => {
-                                      const filtered = promosList.filter((_, i) => i !== idx);
-                                      setPromosList(filtered);
-                                      localStorage.setItem('parva_promos_list', JSON.stringify(filtered));
-                                      showNotification('Promo banner deleted');
+                                    onClick={async () => {
+                                      try {
+                                        const { doc, deleteDoc } = await import('firebase/firestore');
+                                        await deleteDoc(doc(getDb(), 'promos', p.id));
+                                        showNotification('Promo banner deleted from LIVE ecosystem');
+                                      } catch (error) {
+                                        console.error("Error deleting promo:", error);
+                                        showNotification('Error deleting banner');
+                                      }
                                     }}
                                     className="text-brand-primary font-bold hover:underline"
                                   >
@@ -2648,6 +3786,7 @@ export default function App() {
                                 setAdminVendorImage1('');
                                 setAdminVendorImage2('');
                                 setAdminVendorImage3('');
+                                setAdminVendorIdField('');
                               }}
                               className="text-[9px] text-brand-primary font-black hover:underline"
                             >
@@ -2658,15 +3797,37 @@ export default function App() {
 
                         {/* Onboard form fields */}
                         <div className="space-y-2.5">
-                          <div>
-                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Vendor Name</label>
-                            <input
-                              type="text"
-                              placeholder="e.g. Saffron & Spice Catering"
-                              value={adminVendorName}
-                              onChange={(e) => setAdminVendorName(e.target.value)}
-                              className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:bg-white"
-                            />
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="text-[9px] font-bold text-brand-text-secondary uppercase">Vendor Name</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Saffron & Spice Catering"
+                                value={adminVendorName}
+                                onChange={(e) => setAdminVendorName(e.target.value)}
+                                className="w-full bg-gray-50 border border-brand-border rounded-lg px-2.5 py-1.5 text-xs outline-none focus:bg-white"
+                              />
+                            </div>
+                            <div>
+                              <div className="flex items-center justify-between mb-0.5">
+                                <label className="text-[9px] font-black text-indigo-700 uppercase">6-Digit Access ID</label>
+                                <button
+                                  type="button"
+                                  onClick={() => setAdminVendorIdField(Math.floor(100000 + Math.random() * 900000).toString())}
+                                  className="text-[8px] bg-indigo-100 hover:bg-indigo-200 text-indigo-700 px-1.5 py-0.5 rounded font-black uppercase tracking-widest scale-90"
+                                >
+                                  🎲 Gen
+                                </button>
+                              </div>
+                              <input
+                                type="text"
+                                maxLength={6}
+                                placeholder="6-digit unique number"
+                                value={adminVendorIdField}
+                                onChange={(e) => setAdminVendorIdField(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                className="w-full bg-indigo-50/50 border border-indigo-200 text-indigo-800 font-black rounded-lg px-2.5 py-1.5 text-xs outline-none focus:bg-white"
+                              />
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-2 gap-2">
@@ -2819,8 +3980,31 @@ export default function App() {
                             </div>
                           </div>
 
+                          {/* Service Occasions */}
+                          <div>
+                            <label className="text-[9px] font-bold text-brand-text-secondary uppercase mb-2 block">Service Occasions / Events Handled</label>
+                            <div className="flex flex-wrap gap-2">
+                              {['Wedding', 'Engagement', 'Birthday', 'Corporate', 'Anniversary', 'Baby Shower', 'Pre-Wedding', 'Other'].map(occ => {
+                                const isSelected = adminVendorOccasion.includes(occ);
+                                return (
+                                  <button
+                                    key={occ}
+                                    onClick={() => {
+                                      setAdminVendorOccasion(prev => 
+                                        isSelected ? prev.filter(o => o !== occ) : [...prev, occ]
+                                      );
+                                    }}
+                                    className={`px-2 py-1 rounded-full text-[10px] font-bold border transition ${isSelected ? 'bg-brand-primary text-white border-brand-primary' : 'bg-gray-50 text-brand-text-secondary border-brand-border'}`}
+                                  >
+                                    {occ}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
                           {/* Event Planner Specific Fields */}
-                          {adminVendorCategory === 'Event Planner' && (
+                          {(true) && (
                             <div className="grid grid-cols-2 gap-2 bg-indigo-50/50 p-2.5 rounded-xl border border-indigo-100 animate-in slide-in-from-top-1">
                               <div>
                                 <label className="text-[9px] font-bold text-indigo-700 uppercase">Founder / Principal Planner</label>
@@ -2978,13 +4162,14 @@ export default function App() {
                                   if (v.id === editingVendorId) {
                                     return {
                                       ...v,
+                                      id: adminVendorIdField || v.id,
                                       name: adminVendorName,
                                       category: adminVendorCategory,
                                       location: adminVendorLocation,
                                       basePrice: Number(adminVendorPrice),
                                       rating: Number(adminVendorRating) || 4.8,
                                       trustScore: Number(adminVendorTrust) || 95,
-                                      videos: adminVendorVideoUrl ? [adminVendorVideoUrl] : [],
+                                      videos: adminVendorVideoUrl ? adminVendorVideoUrl.split(',').map(v => v.trim()).filter(Boolean) : [],
                                       images: finalImages,
                                       tagline: adminVendorTagline || 'Premier tailored service provider',
                                       description: adminVendorDescription || 'Elite verified customized booking setups with native backline production.',
@@ -2994,8 +4179,9 @@ export default function App() {
                                       phone: adminVendorPhone || '',
                                       whatsapp: adminVendorWhatsapp || '',
                                       instagram: adminVendorInstagram || '',
-                                      founder: adminVendorCategory === 'Event Planner' ? (adminVendorFounder || 'Aditya Deshmukh') : undefined,
-                                      experience: adminVendorCategory === 'Event Planner' ? (adminVendorExperience || '10 Years') : undefined,
+                                      founderName: adminVendorFounder,
+                                      experience: adminVendorExperience,
+                                      occasion: adminVendorOccasion.length > 0 ? adminVendorOccasion : v.occasion,
                                       services: parsedServices
                                     };
                                   }
@@ -3007,8 +4193,9 @@ export default function App() {
                                 setEditingVendorId(null);
                               } else {
                                 // CREATE MODE
+                                const generatedId = adminVendorIdField || Math.floor(100000 + Math.random() * 900000).toString();
                                 const newVendor: Vendor = {
-                                  id: `v-custom-${Date.now()}`,
+                                  id: generatedId,
                                   name: adminVendorName,
                                   category: adminVendorCategory as any,
                                   location: adminVendorLocation,
@@ -3017,8 +4204,8 @@ export default function App() {
                                   trustScore: Number(adminVendorTrust) || 95,
                                   basePrice: Number(adminVendorPrice),
                                   images: finalImages,
-                                  occasion: [adminVendorCategory],
-                                  videos: adminVendorVideoUrl ? [adminVendorVideoUrl] : [],
+                                  occasion: adminVendorOccasion.length > 0 ? adminVendorOccasion : [adminVendorCategory],
+                                  videos: adminVendorVideoUrl ? adminVendorVideoUrl.split(',').map(v => v.trim()).filter(Boolean) : [],
                                   services: parsedServices,
                                   features: parsedFeatures,
                                   tagline: adminVendorTagline || 'Premier tailored service provider',
@@ -3031,13 +4218,13 @@ export default function App() {
                                   phone: adminVendorPhone || '',
                                   whatsapp: adminVendorWhatsapp || '',
                                   instagram: adminVendorInstagram || '',
-                                  founderName: adminVendorCategory === 'Event Planner' ? (adminVendorFounder || 'Aditya Deshmukh') : undefined,
-                                  experience: adminVendorCategory === 'Event Planner' ? (adminVendorExperience || '10 Years') : undefined
+                                  founderName: adminVendorFounder,
+                                  experience: adminVendorExperience
                                 };
                                 const updatedList = [newVendor, ...vendors];
                                 setVendors(updatedList);
                                 localStorage.setItem('parva_vendors_list', JSON.stringify(updatedList));
-                                showNotification(`🎉 Onboarded new vendor: ${adminVendorName}!`);
+                                showNotification(`🎉 Onboarded new vendor: ${adminVendorName} (ID: ${generatedId})!`);
                               }
 
                               // Reset Form
@@ -3057,6 +4244,8 @@ export default function App() {
                               setAdminVendorInstagram('');
                               setAdminVendorFounder('');
                               setAdminVendorExperience('');
+                              setAdminVendorIdField('');
+                              setAdminVendorOccasion([]);
                               setAdminVendorService1Name('');
                               setAdminVendorService1Price('');
                               setAdminVendorService2Name('');
@@ -3076,7 +4265,8 @@ export default function App() {
                               <div key={v.id} className="flex justify-between items-center bg-gray-50 p-2 rounded-xl text-[10px] border border-gray-100">
                                 <div className="min-w-0 flex-1 pr-2">
                                   <span className="font-extrabold text-brand-text truncate block">{v.name}</span>
-                                  <span className="text-[8px] text-brand-text-secondary uppercase">{v.category} • {v.location} • ₹{v.basePrice.toLocaleString('en-IN')}</span>
+                                  <span className="text-[8px] text-brand-text-secondary uppercase block">{v.category} • {v.location} • ₹{v.basePrice.toLocaleString('en-IN')}</span>
+                                  <span className="text-[8px] text-indigo-600 font-extrabold block mt-0.5 uppercase">🔑 ACCESS ID: {v.id}</span>
                                 </div>
                                 <div className="flex gap-2 shrink-0">
                                   <button
@@ -3101,8 +4291,10 @@ export default function App() {
                                       setAdminVendorPhone(v.phone || '');
                                       setAdminVendorWhatsapp(v.whatsapp || '');
                                       setAdminVendorInstagram(v.instagram || '');
-                                      setAdminVendorFounder(v.founder || '');
+                                      setAdminVendorFounder(v.founderName || '');
                                       setAdminVendorExperience(v.experience || '');
+                                      setAdminVendorIdField(v.id || '');
+                                      setAdminVendorOccasion(v.occasion || []);
                                       setAdminVendorService1Name(v.services?.[0]?.name || '');
                                       setAdminVendorService1Price(v.services?.[0]?.price ? String(v.services[0].price) : '');
                                       setAdminVendorService2Name(v.services?.[1]?.name || '');
@@ -3337,9 +4529,9 @@ export default function App() {
 
               </div>
             )}
-
           </div>
-        )}
+        </div>
+      )}
 
       </main>
 
@@ -3443,20 +4635,60 @@ export default function App() {
             if (cached) setCurrentUser(JSON.parse(cached));
             if (onSuccess) onSuccess();
           }}
-          onAddLead={(leadData: any) => {
+          onAddLead={async (leadData: any) => {
             const newLead = {
               id: `lead-${Date.now()}`,
               name: leadData.name,
               phone: leadData.phone,
               email: leadData.email,
               city: currentCity,
-              vendorName: leadData.vendorName,
+              vendorName: leadData.vendorName || selectedVendor?.name || 'General Inquiry',
+              vendorId: selectedVendor?.id || '',
               budget: leadData.budget,
               timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19)
             };
-            const updated = [newLead, ...leadsList];
-            setLeadsList(updated);
-            localStorage.setItem('parva_leads_list', JSON.stringify(updated));
+            try {
+              const db = getDb();
+              await setDoc(doc(db, 'leads', newLead.id), newLead);
+            } catch (err) {
+              console.error('Error saving lead:', err);
+            }
+          }}
+          onAddReview={async (rating: number, comment: string) => {
+            if (!selectedVendor) return;
+            const newReview = {
+              id: `rev-${Date.now()}`,
+              userName: currentUser?.name || 'Verified Customer',
+              userAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
+              rating,
+              comment,
+              date: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+            };
+            
+            const currentReviews = selectedVendor.reviews || [];
+            const updatedReviews = [newReview, ...currentReviews];
+            const totalRating = updatedReviews.reduce((sum, r) => sum + r.rating, 0);
+            const averageRating = Number((totalRating / updatedReviews.length).toFixed(1));
+            
+            const updatedVendor = {
+              ...selectedVendor,
+              rating: averageRating,
+              reviewCount: updatedReviews.length,
+              reviews: updatedReviews
+            };
+            
+            try {
+              const db = getDb();
+              const { doc, setDoc } = await import('firebase/firestore');
+              await setDoc(doc(db, 'vendors', selectedVendor.id), updatedVendor, { merge: true });
+            } catch (err) {
+              console.warn("Could not save review to Firestore:", err);
+            }
+            
+            const updatedVendorsList = vendors.map(v => v.id === selectedVendor.id ? updatedVendor : v);
+            setVendors(updatedVendorsList);
+            localStorage.setItem('parva_vendors_list', JSON.stringify(updatedVendorsList));
+            setSelectedVendor(updatedVendor);
           }}
           planningEventType={planningEventType}
           planningStartDate={planningStartDate}
@@ -3605,6 +4837,29 @@ export default function App() {
                             setCouponDiscount(0);
                             setCouponMessage('');
 
+                            // Automatically save connection details as a lead to Firestore
+                            if (newBookingObj.vendor && targetUser) {
+                              try {
+                                const db = getDb();
+                                const leadId = `lead-auto-${Date.now()}`;
+                                const newLead = {
+                                  id: leadId,
+                                  vendorId: newBookingObj.vendor.id,
+                                  name: targetUser.name || 'Anonymous Planner',
+                                  phone: targetUser.phone || '',
+                                  email: targetUser.email || '',
+                                  city: targetUser.city || currentCity || 'Mumbai',
+                                  budget: `Paid Connection Value: ₹${newBookingObj.finalPrice.toLocaleString('en-IN')}`,
+                                  timestamp: new Date().toLocaleString('en-IN')
+                                };
+                                setDoc(doc(db, 'leads', leadId), newLead).catch(err => {
+                                  console.error('Error auto-syncing paid lead:', err);
+                                });
+                              } catch (e) {
+                                console.error('Error constructing paid lead:', e);
+                              }
+                            }
+
                             // Generate prefilled whatsapp message
                             const vendorPhone = newBookingObj.vendor.whatsapp || newBookingObj.vendor.phone || '919999999999';
                             const servicesStr = newBookingObj.selectedServices.map((s: any) => `• ${s.name} (₹${s.price.toLocaleString('en-IN')})`).join('\n');
@@ -3674,6 +4929,30 @@ export default function App() {
         onClick={() => setActiveTab('bookings')}
         isVisible={bundledItems.length > 0 && activeTab !== 'bookings' && activeTab !== 'profile' && !selectedVendor}
       />
+
+      {/* 7. SHARE EVENT PLAN OVERLAYS */}
+      <ShareBookingModal
+        isOpen={isShareOpen}
+        onClose={() => {
+          setIsShareOpen(false);
+          setSharingBooking(null);
+        }}
+        booking={sharingBooking}
+        onShowNotification={showNotification}
+      />
+
+      {sharedBookingData && (
+        <SharedPlanView
+          sharedBooking={sharedBookingData}
+          onClose={() => {
+            setSharedBookingData(null);
+            // Clean up the URL parameter gracefully
+            const url = new URL(window.location.href);
+            url.searchParams.delete('sharedBooking');
+            window.history.replaceState({}, '', url.toString());
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -66,6 +66,9 @@ export default function VendorCard({
             className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
             loading="lazy"
             referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1519225495810-7512c696505a?auto=format&fit=crop&q=80&w=600';
+            }}
           />
 
           {/* Wishlist Button */}

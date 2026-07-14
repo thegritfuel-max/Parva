@@ -8,7 +8,8 @@ import {
   X, Star, ShieldCheck, MapPin, Sparkles, Clock, Calendar, Check,
   CheckCircle2, ArrowRight, User, ThumbsUp, CalendarIcon, Heart,
   ChevronLeft, ChevronRight, Instagram, Phone, MessageCircle, Lock, Play, Video,
-  Download, FileText, User as UserIcon, DollarSign, Info, Smartphone, CreditCard, Users
+  Download, FileText, User as UserIcon, DollarSign, Info, Smartphone, CreditCard, Users,
+  MessageSquare
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { jsPDF } from 'jspdf';
@@ -18,27 +19,28 @@ import MiniMapView from './MiniMapView';
 
 function getEmbedUrl(url: string) {
   if (!url) return '';
-  if (url.includes('youtube.com/shorts/') || url.includes('youtu.be/')) {
-    const id = url.split('/shorts/')[1] || url.split('.be/')[1];
+  const trimmed = url.trim();
+  if (trimmed.includes('youtube.com/shorts/') || trimmed.includes('youtu.be/')) {
+    const id = trimmed.split('/shorts/')[1] || trimmed.split('.be/')[1];
     if (id) {
       const cleanId = id.split('?')[0].split('&')[0];
       return `https://www.youtube.com/embed/${cleanId}`;
     }
   }
-  if (url.includes('youtube.com/watch')) {
-    const parts = url.split('v=');
+  if (trimmed.includes('youtube.com/watch')) {
+    const parts = trimmed.split('v=');
     if (parts[1]) {
       const cleanId = parts[1].split('&')[0];
       return `https://www.youtube.com/embed/${cleanId}`;
     }
   }
-  if (url.includes('instagram.com/reel/') || url.includes('instagram.com/p/')) {
-    const id = url.split('/reel/')[1]?.split('/')[0] || url.split('/p/')[1]?.split('/')[0];
+  if (trimmed.includes('instagram.com/reel/') || trimmed.includes('instagram.com/p/')) {
+    const id = trimmed.split('/reel/')[1]?.split('/')[0] || trimmed.split('/p/')[1]?.split('/')[0];
     if (id) {
       return `https://www.instagram.com/p/${id}/embed`;
     }
   }
-  return url;
+  return trimmed;
 }
 
 interface VendorDetailSheetProps {
@@ -60,6 +62,8 @@ interface VendorDetailSheetProps {
   planningGuestSize: number;
   isAdmin?: boolean;
   onUpdateVendor?: (updatedVendor: Vendor) => void;
+  onAddReview?: (rating: number, comment: string) => Promise<void>;
+  onStartInAppChat?: (vendor: Vendor) => void;
 }
 
 export default function VendorDetailSheet({
@@ -80,7 +84,9 @@ export default function VendorDetailSheet({
   planningEndDate,
   planningGuestSize,
   isAdmin = false,
-  onUpdateVendor
+  onUpdateVendor,
+  onAddReview,
+  onStartInAppChat
 }: VendorDetailSheetProps) {
   const [activeTab, setActiveTab] = useState<'services' | 'showcase' | 'about' | 'reviews'>('services');
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -89,6 +95,15 @@ export default function VendorDetailSheet({
   const [isRevealing, setIsRevealing] = useState(false);
   const [hasRevealed, setHasRevealed] = useState(false);
   const [showWinnerModal, setShowWinnerModal] = useState(false);
+  const [userRatingInput, setUserRatingInput] = useState(5);
+  const [userCommentInput, setUserCommentInput] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [likedReels, setLikedReels] = useState<Record<number, boolean>>({});
+
+  const safeUserName = currentUser?.name || (currentUser as any)?.displayName || currentUser?.email?.split('@')[0] || 'Guest Planner';
+  const safeUserPhone = currentUser?.phone || 'N/A';
+  const safeUserEmail = currentUser?.email || 'N/A';
+  const safeUserCity = currentUser?.city || 'N/A';
 
   const downloadVendorPDF = async () => {
     if (onShowNotification) onShowNotification("Generating professional profile PDF... 📄");
@@ -407,6 +422,9 @@ export default function VendorDetailSheet({
                   alt={vendor.name}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                   referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1519225495810-7512c696505a?auto=format&fit=crop&q=80&w=600';
+                  }}
                 />
 
                 {/* Cover Gradient Overlay */}
@@ -771,16 +789,16 @@ export default function VendorDetailSheet({
                             {/* WhatsApp Direct */}
                             <a
                               href={`https://wa.me/${vendor.whatsapp || '919999999999'}?text=${encodeURIComponent(
-                                `Hello ${vendor.name},\n\nI am planning a ${planningEventType || vendor.category} booking via PARVA!\n\nPlanning Details:\n- Name: ${currentUser.name}\n- Dates: ${planningStartDate} to ${planningEndDate}\n- Guest Size: ${planningGuestSize}\n- Selected Services: ${bundledServices.map(s => s.name).join(', ') || 'Base Package'}\n\nPlease share availability for these dates!`
+                                `Hello ${vendor.name},\n\nI am planning a ${planningEventType || vendor.category} booking via PARVA!\n\nPlanning Details:\n- Name: ${safeUserName}\n- Dates: ${planningStartDate} to ${planningEndDate}\n- Guest Size: ${planningGuestSize}\n- Selected Services: ${bundledServices.map(s => s.name).join(', ') || 'Base Package'}\n\nPlease share availability for these dates!`
                               )}`}
                               target="_blank"
                               rel="noreferrer"
                               onClick={() => {
                                 onAddLead({
-                                  name: currentUser.name,
-                                  phone: currentUser.phone,
-                                  email: currentUser.email,
-                                  city: currentUser.city,
+                                  name: safeUserName,
+                                  phone: safeUserPhone,
+                                  email: safeUserEmail,
+                                  city: safeUserCity,
                                   budget: vendor.basePrice
                                 });
                                 if (onShowNotification) onShowNotification("Opening WhatsApp with pre-filled details! 📲");
@@ -800,10 +818,10 @@ export default function VendorDetailSheet({
                               rel="noreferrer"
                               onClick={() => {
                                 onAddLead({
-                                  name: currentUser.name,
-                                  phone: currentUser.phone,
-                                  email: currentUser.email,
-                                  city: currentUser.city,
+                                  name: safeUserName,
+                                  phone: safeUserPhone,
+                                  email: safeUserEmail,
+                                  city: safeUserCity,
                                   budget: vendor.basePrice
                                 });
                               }}
@@ -819,10 +837,10 @@ export default function VendorDetailSheet({
                               href={`tel:${vendor.phone || '+919999999999'}`}
                               onClick={() => {
                                 onAddLead({
-                                  name: currentUser.name,
-                                  phone: currentUser.phone,
-                                  email: currentUser.email,
-                                  city: currentUser.city,
+                                  name: safeUserName,
+                                  phone: safeUserPhone,
+                                  email: safeUserEmail,
+                                  city: safeUserCity,
                                   budget: vendor.basePrice
                                 });
                               }}
@@ -833,6 +851,27 @@ export default function VendorDetailSheet({
                               <span className="text-[10px] font-bold">Call Now</span>
                             </a>
                           </div>
+
+                          {/* In-App Live Chat */}
+                          <button
+                            onClick={() => {
+                              onAddLead({
+                                name: safeUserName,
+                                phone: safeUserPhone,
+                                email: safeUserEmail,
+                                city: safeUserCity,
+                                budget: vendor.basePrice
+                              });
+                              if (onStartInAppChat) {
+                                onStartInAppChat(vendor);
+                              }
+                            }}
+                            className="w-full mt-2.5 bg-brand-primary hover:bg-brand-primary-dark text-white font-black text-xs py-3.5 rounded-2xl transition active:scale-95 shadow-lg shadow-brand-primary/10 flex items-center justify-center gap-2"
+                            id="in-app-direct-chat-btn"
+                          >
+                            <MessageSquare size={16} />
+                            <span>START INTERNAL LIVE CHAT</span>
+                          </button>
 
                           {/* Payment Advance Option */}
                           <div className="pt-4 border-t border-dashed border-gray-100">
@@ -1248,8 +1287,56 @@ export default function VendorDetailSheet({
                                 </div>
                               )}
                               
+                              {/* Floating Social Interactions */}
+                              <div className="absolute right-2.5 bottom-12 z-20 flex flex-col items-center gap-3">
+                                {/* Like Icon */}
+                                <button
+                                  type="button"
+                                  onClick={() => setLikedReels(prev => ({ ...prev, [index]: !prev[index] }))}
+                                  className="w-7 h-7 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-white transition hover:scale-110 active:scale-95 pointer-events-auto"
+                                >
+                                  <Heart
+                                    size={13}
+                                    className={likedReels[index] ? 'text-red-500 fill-red-500' : 'text-white'}
+                                  />
+                                </button>
+                                <span className="text-[8px] font-black text-white -mt-2.5 drop-shadow">
+                                  {likedReels[index] ? '1.2k' : '1.1k'}
+                                </span>
+
+                                {/* Comment Icon */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (onShowNotification) onShowNotification("💬 Live comments are restricted to authenticated accounts.");
+                                  }}
+                                  className="w-7 h-7 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-white transition hover:scale-110 pointer-events-auto"
+                                >
+                                  <MessageCircle size={13} className="text-white" />
+                                </button>
+                                <span className="text-[8px] font-black text-white -mt-2.5 drop-shadow">
+                                  45
+                                </span>
+
+                                {/* Share Icon */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const shareUrl = `https://wa.me/?text=Check out this stunning reel from ${vendor.name} on PARVA! ${encodeURIComponent(videoUrl)}`;
+                                    window.open(shareUrl, '_blank');
+                                    if (onShowNotification) onShowNotification("📥 Share link copied to WhatsApp!");
+                                  }}
+                                  className="w-7 h-7 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-emerald-400 transition hover:scale-110 pointer-events-auto"
+                                >
+                                  <Phone size={13} className="text-emerald-400" />
+                                </button>
+                                <span className="text-[8px] font-black text-white -mt-2.5 drop-shadow">
+                                  Share
+                                </span>
+                              </div>
+
                               {/* Dark subtle overlay on hover */}
-                              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2 opacity-0 group-hover:opacity-100 transition duration-300 pointer-events-none">
+                              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2 transition duration-300 pointer-events-none z-10">
                                 <span className="text-[9px] text-white font-extrabold uppercase tracking-wide">
                                   {vendor.category} Reel #{index + 1}
                                 </span>
@@ -1325,7 +1412,7 @@ export default function VendorDetailSheet({
                               <p className="text-sm font-black text-brand-text">{vendor.founderName || 'Add Founder Name'}</p>
                               <p className="text-[10px] text-brand-text-secondary font-bold uppercase tracking-wider">Managing Director & Visionary</p>
                               <div className="flex items-center gap-2 mt-1.5">
-                                <span className="text-[10px] font-bold bg-white text-brand-primary px-2 py-0.5 rounded-full border border-brand-primary/10">12+ Years Experience</span>
+                                <span className="text-[10px] font-bold bg-white text-brand-primary px-2 py-0.5 rounded-full border border-brand-primary/10">{vendor.experience || '10+ Years Experience'}</span>
                               </div>
                             </div>
                           </div>
@@ -1433,6 +1520,71 @@ export default function VendorDetailSheet({
                       <div className="text-xs text-brand-text-secondary flex-1 leading-relaxed">
                         98% of users recommended this vendor, noting exceptional communication and punctuality on the big day.
                       </div>
+                    </div>
+
+                    {/* Interactive Review Form */}
+                    <div className="bg-[#FAF9F5] p-4 rounded-2xl border border-brand-border space-y-3.5 mb-4 shadow-sm animate-in slide-in-from-bottom duration-200">
+                      <h4 className="font-extrabold text-brand-text text-xs uppercase tracking-wider flex items-center gap-1">
+                        <span>Share Your Experience</span>
+                        <span>⭐</span>
+                      </h4>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold text-brand-text-secondary uppercase">Your Rating:</span>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((starVal) => (
+                            <button
+                              key={starVal}
+                              type="button"
+                              onClick={() => setUserRatingInput(starVal)}
+                              className="focus:outline-none transition active:scale-125"
+                            >
+                              <Star
+                                size={18}
+                                className={starVal <= userRatingInput ? 'text-brand-warning fill-brand-warning' : 'text-gray-200'}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[9px] font-black text-brand-text-secondary uppercase tracking-widest block">Review Comments</label>
+                        <textarea
+                          rows={2}
+                          value={userCommentInput}
+                          onChange={(e) => setUserCommentInput(e.target.value)}
+                          placeholder="Write a comment about their quality of service, coordination, or pricing..."
+                          className="w-full bg-white border border-brand-border rounded-xl px-3 py-2 text-xs outline-none focus:border-brand-primary transition resize-none text-brand-text font-medium"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={submittingReview}
+                        onClick={async () => {
+                          if (!userCommentInput.trim()) {
+                            if (onShowNotification) onShowNotification('⚠️ Please enter review comment.');
+                            return;
+                          }
+                          setSubmittingReview(true);
+                          try {
+                            if (onAddReview) {
+                              await onAddReview(userRatingInput, userCommentInput.trim());
+                              setUserCommentInput('');
+                              setUserRatingInput(5);
+                              if (onShowNotification) onShowNotification('🎉 Thank you! Review published successfully.');
+                            } else {
+                              if (onShowNotification) onShowNotification('⚠️ Review publishing is disabled.');
+                            }
+                          } catch (err) {
+                            console.error(err);
+                            if (onShowNotification) onShowNotification('❌ Could not post review.');
+                          } finally {
+                            setSubmittingReview(false);
+                          }
+                        }}
+                        className="w-full bg-brand-primary hover:bg-brand-primary-dark disabled:opacity-50 text-white font-black text-[10px] py-2.5 rounded-xl transition uppercase tracking-widest active:scale-95 shadow-md shadow-brand-primary/10"
+                      >
+                        {submittingReview ? 'Publishing Review...' : 'Post Review Now'}
+                      </button>
                     </div>
 
                     {vendor.reviews.map((rev) => (

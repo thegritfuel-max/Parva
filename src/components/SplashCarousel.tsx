@@ -90,21 +90,13 @@ export default function SplashCarousel({ onComplete }: SplashCarouselProps) {
                   transition={{ repeat: Infinity, duration: 25, ease: "linear" }}
                   className="w-full h-full rounded-full overflow-hidden border-2 border-brand-primary/20 shadow-lg p-1 bg-white flex items-center justify-center"
                 >
-                  {localStorage.getItem('parva_splash_logo') ? (
-                    <img
-                      src={localStorage.getItem('parva_splash_logo') || ''}
-                      alt="Custom Splash Logo"
-                      className="w-full h-full object-contain rounded-full"
-                      referrerPolicy="no-referrer"
-                    />
-                  ) : (
-                    <img
-                      src={mandalaPattern}
-                      alt="Mandala Deco"
-                      className="w-full h-full object-cover rounded-full"
-                      referrerPolicy="no-referrer"
-                    />
-                  )}
+                  <img
+                    src="https://i.postimg.cc/mgk6dNNd/parva-logo.png"
+                    alt="PARVA Logo"
+                    className="w-full h-full object-contain p-1"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => { (e.target as HTMLImageElement).src = mandalaPattern; }}
+                  />
                 </motion.div>
                 <div className="absolute inset-0 flex items-center justify-center">
                   <div className="w-16 h-16 bg-[#FEF8F2]/90 rounded-full flex items-center justify-center border border-brand-primary/10 shadow-md">

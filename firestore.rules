@@ -34,6 +34,12 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Admins collection - Read allowed for login verification, writes allowed for admins setup
+    match /admins/{adminId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
     // Promos collection - Publicly readable, admin writable
     match /promos/{promoId} {
       allow read: if true;

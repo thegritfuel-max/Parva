@@ -20,6 +20,17 @@
       },
       "required": ["role"]
     },
+    "Admin": {
+      "title": "Admin",
+      "description": "Authorized administrator login accounts",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string" },
+        "password": { "type": "string" },
+        "isMaster": { "type": "boolean" }
+      },
+      "required": ["username", "password"]
+    },
     "Vendor": {
       "title": "Vendor",
       "description": "Service provider information",
@@ -48,6 +59,10 @@
     "/users/{userId}": {
       "schema": "User",
       "description": "User documents"
+    },
+    "/admins/{adminId}": {
+      "schema": "Admin",
+      "description": "Authorized administrators list"
     },
     "/vendors/{vendorId}": {
       "schema": "Vendor",
